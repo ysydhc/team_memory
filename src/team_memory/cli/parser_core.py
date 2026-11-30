@@ -79,6 +79,14 @@ def register_core_subparsers(sub: argparse._SubParsersAction) -> None:
     )
     p_save.add_argument("--project", help="Project scope (auto-inferred if omitted)")
     p_save.add_argument("--group-key", help="Group key for deduplication")
+    p_save.add_argument(
+        "--helpful-ids",
+        help="Comma-separated experience IDs that helped (piggybacks explicit positive feedback)",
+    )
+    p_save.add_argument(
+        "--outdated-ids",
+        help="Comma-separated experience IDs that are outdated (piggybacks explicit negative feedback)",
+    )
     p_save.set_defaults(func=cmd_save)
 
     # recall subcommand

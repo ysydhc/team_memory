@@ -123,11 +123,16 @@ class ExperienceLifecycleMixin:
                         res_n = repo.increment_negative_feedback_count(exp_uuid)
                         if inspect.isawaitable(res_n):
                             await res_n
-                    # Defense 4 feedback loop: explicit negative rating flags possibly_stale
+                    # Defense 4: explicit negative rating flags possibly_stale (except pinned/verified)
                     if hasattr(repo, "update"):
-                        res_u = repo.update(exp_uuid, staleness_status="possibly_stale")
-                        if inspect.isawaitable(res_u):
-                            await res_u
+                        is_protected = (
+                            getattr(experience, "is_pinned", False)
+                            or getattr(experience, "epistemic_tier", "") == "verified"
+                        )
+                        if not is_protected:
+                            res_u = repo.update(exp_uuid, staleness_status="possibly_stale")
+                            if inspect.isawaitable(res_u):
+                                await res_u
 
             if self._event_bus:
                 await self._event_bus.emit(
@@ -162,9 +167,16 @@ class ExperienceLifecycleMixin:
             if draft is None:
                 return None
 
-            title = draft.title or ""
-            problem = refined_content if refined_content else (draft.description or "")
-            solution = draft.solution or problem
+            import re as _re
+
+            title = (draft.title or "").strip()
+            problem = (refined_content if refined_content else (draft.description or "")).strip()
+            solution = (draft.solution or problem).strip()
+            is_placeholder = bool(_re.match(r"^(Draft [0-9a-fA-F]{6,}|Session [0-9a-zA-Z_-]+ draft)$", title))
+            if not title or is_placeholder:
+                raise ValueError(f"Cannot publish draft {draft_id} with empty or placeholder title: {title!r}")
+            if not solution:
+                raise ValueError(f"Cannot publish draft {draft_id} with empty content")
             tags = list(draft.tags or [])
             project = draft.project or "default"
 

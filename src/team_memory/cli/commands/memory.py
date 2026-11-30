@@ -50,6 +50,14 @@ def cmd_save(args: argparse.Namespace) -> None:
         body["project"] = project
     if args.group_key:
         body["group_key"] = args.group_key
+    if getattr(args, "helpful_ids", None):
+        body["helpful_experience_ids"] = [
+            i.strip() for i in args.helpful_ids.split(",") if i.strip()
+        ]
+    if getattr(args, "outdated_ids", None):
+        body["outdated_experience_ids"] = [
+            i.strip() for i in args.outdated_ids.split(",") if i.strip()
+        ]
 
     _post_mcp_json("/api/v1/mcp/save", body, timeout=120.0)
 

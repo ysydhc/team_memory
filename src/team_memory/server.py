@@ -370,6 +370,8 @@ async def memory_save(
     group_key: str | None = None,
     epistemic_tier: str | None = None,
     evidence: str | None = None,
+    helpful_experience_ids: list[str] | None = None,
+    outdated_experience_ids: list[str] | None = None,
 ) -> str:
     """Unified write: route to direct save or LLM parse based on input."""
     user = await _get_current_user()
@@ -387,6 +389,8 @@ async def memory_save(
             experience_type=experience_type,
             project=resolved_project,
             group_key=group_key,
+            helpful_experience_ids=helpful_experience_ids,
+            outdated_experience_ids=outdated_experience_ids,
         )
     else:
         ctx = _app_context()
@@ -411,6 +415,8 @@ async def memory_save(
             experience_type=experience_type,
             project=resolved_project,
             group_key=group_key,
+            helpful_experience_ids=helpful_experience_ids,
+            outdated_experience_ids=outdated_experience_ids,
             **save_extra,
         )
     return _guard_output(json.dumps(result, ensure_ascii=False), settings=truncate_settings)

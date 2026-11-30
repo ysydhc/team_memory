@@ -785,24 +785,44 @@ class RefinementWorker:
                     {"project": project, "result": "passed"},
                 )
 
-        # Step 3: Publish the draft (status → published)
-        publish_result = await self._sink.draft_publish(
-            draft_id=experience_id,
-        )
-        if publish_result.get("error"):
-            logger.error(
-                "Draft publish failed for experience %s: %s",
-                experience_id,
-                publish_result.get("message"),
-            )
-            raise RuntimeError(f"draft_publish failed: {publish_result.get('message')}")
+        # Hard content guard: never publish empty/placeholder ghost cards
+        import re as _re
 
-        # Step 4: Update Experience with refined fields
+        refined_title = str(structured.get("title") or "").strip()
+        refined_solution = str(structured.get("solution") or "").strip()
+        refined_problem = str(structured.get("problem") or "").strip()
+        is_placeholder_title = bool(
+            _re.match(r"^(Draft [0-9a-fA-F]{6,}|Session [0-9a-zA-Z_-]+ draft)$", refined_title)
+        )
+        if (
+            not refined_title
+            or is_placeholder_title
+            or (self._cfg.quality_gate_enabled and not refined_solution and not refined_problem)
+        ):
+            self._discard_stats["empty_or_placeholder"] = (
+                self._discard_stats.get("empty_or_placeholder", 0) + 1
+            )
+            logger.warning(
+                "Refinement hard guard discarded draft %s (exp %s): title=%r sol_len=%d prob_len=%d",
+                draft_id,
+                experience_id,
+                refined_title[:40],
+                len(refined_solution),
+                len(refined_problem),
+            )
+            await self._buf.mark_published(draft_id)
+            if self._queue and hasattr(self._queue, "dequeue_by_session"):
+                self._queue.dequeue_by_session(draft_id)
+            return
+
+        # Step 3: Update Experience with refined fields FIRST (while still in draft)
+        # so publish_draft sees real title/problem/solution for mutation resolution,
+        # evidence anchor extraction, and never leaves an empty published ghost card.
         update_result = await self._sink.update_experience(
             experience_id=experience_id,
-            title=structured.get("title"),
-            problem=structured.get("problem"),
-            solution=structured.get("solution"),
+            title=refined_title,
+            problem=refined_problem,
+            solution=refined_solution,
             tags=structured.get("tags"),
             experience_type=structured.get("experience_type"),
         )
@@ -813,6 +833,18 @@ class RefinementWorker:
                 update_result.get("message"),
             )
             raise RuntimeError(f"update_experience failed: {update_result.get('message')}")
+
+        # Step 4: Publish the draft (status → published)
+        publish_result = await self._sink.draft_publish(
+            draft_id=experience_id,
+        )
+        if publish_result.get("error"):
+            logger.error(
+                "Draft publish failed for experience %s: %s",
+                experience_id,
+                publish_result.get("message"),
+            )
+            raise RuntimeError(f"draft_publish failed: {publish_result.get('message')}")
 
         # Step 4.5: Bi-temporal supersede check against similar context candidates
         if context_hits:

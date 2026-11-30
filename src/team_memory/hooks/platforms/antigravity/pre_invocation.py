@@ -15,6 +15,7 @@ Output:
 from __future__ import annotations
 
 import hashlib
+import re
 import tempfile
 from pathlib import Path
 
@@ -26,6 +27,75 @@ from team_memory.hooks.core.transcript import (
     read_last_user_from_antigravity_transcript,
     resolve_antigravity_transcript_path,
 )
+
+_CONFIRMATION_WORDS = frozenset({
+    "好", "好的", "好的继续", "继续", "继续吧", "继续下一个", "下一个", "接着来",
+    "可以", "行", "行吧", "行了", "可以继续", "没问题", "收到", "好的收到", "收到好的",
+    "好的好的", "确认", "同意", "明白", "明白了", "知道", "知道了", "了解",
+    "开始", "开始吧", "干吧", "执行", "pass", "ok", "okay", "yes", "y",
+    "go", "proceed", "continue", "next", "done", "ack", "k",
+})
+
+_NOISE_PREFIXES = (
+    "review the conversation above and update the skill library",
+    "review the conversation above and consider saving to memory",
+    "[note: model was just switched",
+    "comments on artifact uri:",
+    "the following is the codex agent history",
+    "the following is a summary of the conversation history",
+    "ugate token:",
+    "eyj0exaioijkv1qilcjalgc",
+    "/compact",
+    "/clear",
+    "/reset",
+    "/restart",
+    "/exit",
+    "/quit",
+    "/help",
+)
+
+
+def is_noise_prompt(prompt: str) -> bool:
+    """Check if the user prompt is trivial noise that should bypass memory recall (0ms filter)."""
+    if not prompt:
+        return True
+
+    # Strip <USER_REQUEST> tags if present
+    cleaned = prompt
+    for tag in ("<USER_REQUEST>", "</USER_REQUEST>", "<user_request>", "</user_request>"):
+        cleaned = cleaned.replace(tag, "")
+    cleaned = cleaned.strip()
+    if not cleaned or len(cleaned) <= 3:
+        return True
+
+    # Punctuation-stripped normalized text
+    norm = re.sub(r"[\s\.,!?;:，。！？；：、~_`\-\(\)\[\]]+", "", cleaned).lower()
+    if not norm or norm in _CONFIRMATION_WORDS:
+        return True
+
+    # Meta prompts & system injections that don't need recall
+    lower_cleaned = cleaned.lower()
+    if any(lower_cleaned.startswith(p) for p in _NOISE_PREFIXES):
+        return True
+
+    # Pure single file path or token without natural query
+    if (
+        (cleaned.startswith("/") or cleaned.startswith("file://") or re.match(r"^[\w\.\-]+/[\w\.\-\/]+$", cleaned))
+        and " " not in cleaned
+        and len(cleaned) < 300
+    ):
+        return True
+
+    # Shell commands or command pipelines (e.g., "cd ... && git ...", "make test")
+    _shell_starts = (
+        "cd ", "git ", "make ", "docker ", "npm ", "pnpm ", "yarn ",
+        "cargo ", "python ", "pytest ", "brew ", "curl ", "ssh ", "ls ", "cat "
+    )
+    _question_markers = ("?", "？", "为什么", "怎么", "如何", "怎样", "请问")
+    if cleaned.startswith(_shell_starts) and not any(q in cleaned for q in _question_markers):
+        return True
+
+    return False
 
 
 def _already_processed_turn(conversation_id: str, prompt: str) -> bool:
@@ -73,7 +143,7 @@ def main() -> None:
         prompt = str(parsed.get("last_user_input") or "") or read_last_user_from_antigravity_transcript(transcript_path)
         from_transcript = True
 
-    if not prompt:
+    if not prompt or is_noise_prompt(prompt):
         print_empty()
         return
 

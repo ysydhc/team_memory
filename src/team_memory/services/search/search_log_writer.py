@@ -146,20 +146,78 @@ def _extract_title_tokens(title: str) -> list[str]:
     return tokens
 
 
+class AdoptionResult(tuple):
+    """Result of evaluate_rule_based_adoption.
+
+    Subclasses tuple to remain 100% backward compatible with
+    `was_used, matched_ids = evaluate(...)` while exposing
+    `is_strong` and `strength_reason`.
+    """
+    _is_strong: bool = False
+    _strength_reason: str = ""
+
+    def __new__(cls, was_used: bool, matched_ids: list[str], is_strong: bool = False, reason: str = ""):
+        inst = super().__new__(cls, (was_used, matched_ids))
+        inst._is_strong = is_strong
+        inst._strength_reason = reason
+        return inst
+
+    @property
+    def was_used(self) -> bool:
+        return self[0]
+
+    @property
+    def matched_exp_ids(self) -> list[str]:
+        return self[1]
+
+    @property
+    def is_strong(self) -> bool:
+        return self._is_strong
+
+    @property
+    def strength_reason(self) -> str:
+        return self._strength_reason
+
+
 def evaluate_rule_based_adoption(
     results: list[dict[str, Any]],
     response_text: str,
     tool_observations: list[dict[str, Any]] | None = None,
-) -> tuple[bool, list[str]]:
+) -> AdoptionResult:
     """Evaluate whether recalled experiences were adopted in the response or tool trajectory.
 
-    Returns ``(was_used, matched_exp_ids)``.
+    Returns ``AdoptionResult(was_used, matched_exp_ids, is_strong, reason)``.
     """
     parts: list[str] = [response_text or ""]
+    get_target_ids: set[str] = set()
     for obs in tool_observations or []:
         if not isinstance(obs, dict):
             continue
-        for key in ("tool_name", "summary", "command_summary", "command", "commands", "target_files", "target_file"):
+        t_name = str(obs.get("tool_name") or "").lower()
+        if (
+            t_name in ("memory_get", "get_experience", "exp_get")
+            or t_name.endswith(":memory_get")
+            or t_name.endswith("__memory_get")
+        ):
+            t_inp = obs.get("tool_input")
+            inp_eid = ""
+            if isinstance(t_inp, dict):
+                raw_eid = t_inp.get("experience_id") or t_inp.get("id") or t_inp.get("exp_id") or ""
+                inp_eid = str(raw_eid).strip().lower()
+            target_eid = str(obs.get("experience_id") or obs.get("id") or obs.get("exp_id") or inp_eid).strip().lower()
+            if target_eid:
+                get_target_ids.add(target_eid)
+        for key in (
+            "tool_name",
+            "summary",
+            "command_summary",
+            "command",
+            "commands",
+            "target_files",
+            "target_file",
+            "experience_id",
+            "exp_id",
+        ):
             val = obs.get(key)
             if isinstance(val, str) and val.strip():
                 parts.append(val)
@@ -169,10 +227,12 @@ def evaluate_rule_based_adoption(
     haystack = " ".join(parts)
     haystack_lower = haystack.lower()
     if len(haystack_lower.strip()) < 10 or not results:
-        return (False, [])
+        return AdoptionResult(False, [])
 
     matched_ids: list[str] = []
     seen_ids: set[str] = set()
+    strong_matched = False
+    strong_reason = ""
 
     def _mark_matched(exp_id_val: str, title_val: str) -> None:
         ident = exp_id_val or title_val or "matched"
@@ -187,17 +247,33 @@ def evaluate_rule_based_adoption(
         title = str(r.get("title", "") or "").strip()
         tags = [str(t).strip() for t in (r.get("tags") or []) if t and str(t).strip()]
 
+        # Rule 0: Agent invoked memory_get explicitly on this experience in the tool trajectory
+        if exp_id and get_target_ids:
+            exp_id_lower = exp_id.lower()
+            if exp_id_lower in get_target_ids or any(
+                len(g_id) >= 8 and (g_id in exp_id_lower or exp_id_lower.startswith(g_id))
+                for g_id in get_target_ids
+            ):
+                _mark_matched(exp_id, title)
+                strong_matched = True
+                strong_reason = f"memory_get_tool:{exp_id}"
+                continue
+
         # Rule 1: Explicit ID / URI reference
         if exp_id:
             exp_id_lower = exp_id.lower()
             if exp_id_lower in haystack_lower or (len(exp_id_lower) >= 8 and exp_id_lower[:8] in haystack_lower):
                 _mark_matched(exp_id, title)
+                strong_matched = True
+                strong_reason = f"explicit_id_or_uri:{exp_id}"
                 continue
 
         # Rule 2: High-specificity technical token match from title
         tech_tokens = _extract_high_specificity_tokens(title)
         if any(tok in haystack_lower for tok in tech_tokens):
             _mark_matched(exp_id, title)
+            strong_matched = True
+            strong_reason = f"high_specificity_tokens:{tech_tokens}"
             continue
 
         # Rule 3: Multi-keyword conceptual match from title & tags
@@ -221,7 +297,7 @@ def evaluate_rule_based_adoption(
         ):
             _mark_matched(exp_id, title)
 
-    return (bool(matched_ids), matched_ids)
+    return AdoptionResult(bool(matched_ids), matched_ids, is_strong=strong_matched, reason=strong_reason)
 
 
 class SearchLogWriter:

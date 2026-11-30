@@ -11,6 +11,7 @@ POST /hooks/session_timeout_check
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -70,6 +71,158 @@ async def _check_payload_health(raw: dict) -> None:
             ),
             severity="critical",
         )
+
+
+_SHORT_CONFIRMATIONS = frozenset({
+    "好的", "收到", "明白", "已处理", "已完成", "没问题", "继续下一步", "继续", "继续吧",
+    "ok", "okay", "done", "gotit", "proceeding", "ack",
+})
+
+
+def _should_prune_from_response_buffer(response_text: str, tool_obs: list[dict] | None = None) -> bool:
+    """Check if response is too brief, trivial or confirmation to justify an LLM attribution call."""
+    if tool_obs:
+        return False
+    cleaned = (response_text or "").strip()
+    if len(cleaned) < 20:
+        return True
+    norm = re.sub(r"[\s\.,!?;:，。！？；：、~_`\-\(\)\[\]]+", "", cleaned).lower()
+    if norm in _SHORT_CONFIRMATIONS:
+        return True
+    return False
+
+
+async def _record_direct_rule_feedback(
+    app: Any,
+    search_log_id: str,
+    result_ids: list[dict[str, Any]],
+    matched_exp_ids: list[str],
+) -> None:
+    """Record direct implicit positive feedback when a strong rule match is detected."""
+    try:
+        from team_memory.config import load_settings
+        from team_memory.services.analysis.implicit_feedback import record_implicit_positive_feedback
+
+        cfg = getattr(app.state, "config", None)
+        raw_dsn = getattr(app.state.search_log, "_dsn", None)
+        if not raw_dsn and cfg:
+            raw_dsn = str(getattr(cfg.database, "url", ""))
+        if not raw_dsn:
+            raw_dsn = str(load_settings().database.url)
+        async_dsn = (
+            raw_dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
+            if "+asyncpg" not in raw_dsn
+            else raw_dsn
+        )
+        await record_implicit_positive_feedback(
+            db_url=async_dsn,
+            result_ids=result_ids,
+            faithfulness_score=1.0,
+            was_used=True,
+            adopted_ids=matched_exp_ids,
+            relevance_score=1.0,
+            search_log_id=str(search_log_id),
+            source="implicit_rule",
+            weight=0.5,
+        )
+        logger.info(
+            "[P0-1] Strong rule direct positive feedback recorded for search_log %s (eids=%s)",
+            str(search_log_id)[:8],
+            matched_exp_ids,
+        )
+    except Exception as err:
+        logger.warning("[P0-1] Failed to record direct rule feedback: %s", err)
+
+
+async def run_session_aggregate_attribution(app: Any, conversation_id: str) -> dict[str, Any]:
+    """Perform session-level aggregate attribution across accumulated turns.
+
+    When a session converges, ends, or times out, this aggregates all assistant
+    messages and tool observations across the entire session to evaluate
+    adoption of any unresolved recalls (both daemon and MCP). Strong matches
+    immediately receive direct positive feedback and skip single-turn LLM judge.
+    """
+    if not conversation_id:
+        return {"attributed": 0, "strong_rule": 0}
+
+    session_recalls: dict[str, list[dict]] = getattr(app.state, "session_recalls", None)
+    if session_recalls is None:
+        session_recalls = {}
+        app.state.session_recalls = session_recalls
+
+    recalls = session_recalls.pop(conversation_id, [])
+    if not recalls:
+        return {"attributed": 0, "strong_rule": 0}
+
+    buf = getattr(app.state, "buf", None)
+    search_log: SearchLogWriter = getattr(app.state, "search_log", None)
+    if not search_log or not buf:
+        return {"attributed": 0, "strong_rule": 0}
+
+    # Gather full session trajectory
+    assistant_msgs: list[str] = []
+    try:
+        asst_objs = await buf.get_assistant_messages(conversation_id)
+        if isinstance(asst_objs, list):
+            for m in asst_objs:
+                content = m.get("content") if isinstance(m, dict) else str(m)
+                if content:
+                    assistant_msgs.append(content)
+    except Exception:
+        logger.debug("Failed to get assistant messages for session aggregate attribution", exc_info=True)
+
+    tool_obs: list[dict[str, Any]] = []
+    if hasattr(buf, "get_tool_observations"):
+        try:
+            fetched_obs = await buf.get_tool_observations(conversation_id)
+            if isinstance(fetched_obs, list):
+                tool_obs.extend(fetched_obs)
+        except Exception:
+            logger.debug("Failed to load tool_obs for session aggregate attribution", exc_info=True)
+
+    full_text = "\n\n".join(assistant_msgs)
+    if not full_text.strip() and not tool_obs:
+        return {"attributed": 0, "strong_rule": 0}
+
+    attributed_count = 0
+    strong_count = 0
+    processed_logs: set[str] = set()
+
+    for entry in recalls:
+        s_log_id = str(entry.get("search_log_id") or "")
+        r_ids = entry.get("result_ids") or []
+        if not s_log_id or not r_ids or s_log_id in processed_logs:
+            continue
+        processed_logs.add(s_log_id)
+
+        adoption_res = evaluate_rule_based_adoption(r_ids, full_text, tool_obs)
+        was_adopted, matched_exp_ids = adoption_res
+        is_strong = getattr(adoption_res, "is_strong", False)
+
+        if was_adopted and hasattr(search_log, "record_rule_adoption"):
+            await search_log.record_rule_adoption(s_log_id, matched_exp_ids)
+            attributed_count += 1
+            if is_strong:
+                strong_count += 1
+                await _record_direct_rule_feedback(
+                    app,
+                    s_log_id,
+                    r_ids,
+                    matched_exp_ids,
+                )
+                logger.info(
+                    "[P1-1] Session aggregate attribution: strong rule match for log %s (exp=%s)",
+                    s_log_id[:8],
+                    matched_exp_ids,
+                )
+            else:
+                logger.info(
+                    "[P1-1] Session aggregate attribution: rule match for log %s (exp=%s)",
+                    s_log_id[:8],
+                    matched_exp_ids,
+                )
+
+    return {"attributed": attributed_count, "strong_rule": strong_count}
 
 
 @router.post("/hooks/after_response")
@@ -142,12 +295,15 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
             else:
                 recent_log = None
 
+            recent_is_strong = False
             if recent_log and recent_log.get("id"):
-                was_adopted, matched_exp_ids = evaluate_rule_based_adoption(
+                adoption_res = evaluate_rule_based_adoption(
                     recent_log.get("result_ids") or [],
                     response_text,
                     tool_obs,
                 )
+                was_adopted, matched_exp_ids = adoption_res
+                recent_is_strong = getattr(adoption_res, "is_strong", False)
                 if was_adopted and hasattr(search_log, "record_rule_adoption"):
                     await search_log.record_rule_adoption(
                         str(recent_log["id"]),
@@ -155,15 +311,34 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                     )
                     result["rule_adopted"] = True
                     result["adopted_experience_ids"] = matched_exp_ids
+                    if recent_is_strong:
+                        await _record_direct_rule_feedback(
+                            app,
+                            str(recent_log["id"]),
+                            recent_log.get("result_ids") or [],
+                            matched_exp_ids,
+                        )
 
+            should_prune = _should_prune_from_response_buffer(response_text, tool_obs)
             if response_buffer is not None:
                 if recent_log and recent_log.get("id"):
-                    await response_buffer.add(
-                        query=recent_log["query"],
-                        agent_response=response_text[:10000],
-                        result_ids=recent_log["result_ids"],
-                        search_log_id=recent_log["id"],
-                    )
+                    if recent_is_strong:
+                        logger.info(
+                            "[P0-1] Skipped response_buffer for search_log %s (strong rule attribution complete)",
+                            str(recent_log["id"])[:8],
+                        )
+                    elif should_prune:
+                        logger.info(
+                            "[P0-1] Pruned trivial/intermediate response for search_log %s from response_buffer",
+                            str(recent_log["id"])[:8],
+                        )
+                    else:
+                        await response_buffer.add(
+                            query=recent_log["query"],
+                            agent_response=response_text[:10000],
+                            result_ids=recent_log["result_ids"],
+                            search_log_id=recent_log["id"],
+                        )
 
                 # --- Always scan for unjudged MCP recall logs in this turn's window ---
                 # MCP recalls (agent-invoked memory_recall) are logged by the server
@@ -198,18 +373,37 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                         source="mcp",
                     )
                 for mcp_log in mcp_fallback:
-                    mcp_adopted, mcp_matched_ids = evaluate_rule_based_adoption(
+                    mcp_adoption_res = evaluate_rule_based_adoption(
                         mcp_log.get("result_ids") or [],
                         response_text,
                         tool_obs,
                     )
+                    mcp_adopted, mcp_matched_ids = mcp_adoption_res
+                    mcp_is_strong = getattr(mcp_adoption_res, "is_strong", False)
                     if mcp_adopted and hasattr(search_log, "record_rule_adoption"):
                         await search_log.record_rule_adoption(
                             str(mcp_log["id"]),
                             mcp_matched_ids,
                         )
                         result["rule_adopted"] = True
-                    if not await response_buffer.has_search_log(mcp_log["id"]):
+                        if mcp_is_strong:
+                            await _record_direct_rule_feedback(
+                                app,
+                                str(mcp_log["id"]),
+                                mcp_log.get("result_ids") or [],
+                                mcp_matched_ids,
+                            )
+                    if mcp_is_strong:
+                        logger.info(
+                            "[P0-1] Skipped response_buffer for MCP search_log %s (strong rule attribution complete)",
+                            str(mcp_log["id"])[:8],
+                        )
+                    elif should_prune:
+                        logger.info(
+                            "[P0-1] Pruned trivial/intermediate turn for MCP search_log %s from response_buffer",
+                            str(mcp_log["id"])[:8],
+                        )
+                    elif not await response_buffer.has_search_log(mcp_log["id"]):
                         await response_buffer.add(
                             query=mcp_log["query"] or "(mcp recall)",
                             agent_response=response_text[:10000],
@@ -228,34 +422,47 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                 for mcp in mcp_calls:
                     if not mcp.get("search_log_id"):
                         continue
-                    mcp_adopted, mcp_matched_ids = evaluate_rule_based_adoption(
+                    post_adoption_res = evaluate_rule_based_adoption(
                         mcp.get("result_ids", []) or [],
                         response_text,
                         tool_obs,
                     )
-                    if mcp_adopted and hasattr(search_log, "record_rule_adoption"):
+                    post_adopted, post_matched_ids = post_adoption_res
+                    post_is_strong = getattr(post_adoption_res, "is_strong", False)
+                    if post_adopted and hasattr(search_log, "record_rule_adoption"):
                         await search_log.record_rule_adoption(
                             str(mcp["search_log_id"]),
-                            mcp_matched_ids,
+                            post_matched_ids,
                         )
                         result["rule_adopted"] = True
-                    # Skip if this search_log_id was already buffered (dedup)
-                    if await response_buffer.has_search_log(mcp["search_log_id"]):
-                        logger.debug(
-                            "[EVAL]  mcp search_log %s already buffered, skipping",
-                            mcp["search_log_id"][:8],
+                        if post_is_strong:
+                            await _record_direct_rule_feedback(
+                                app,
+                                str(mcp["search_log_id"]),
+                                mcp.get("result_ids", []) or [],
+                                post_matched_ids,
+                            )
+                    if post_is_strong:
+                        logger.info(
+                            "[P0-1] Skipped response_buffer for cached MCP log %s (strong rule done)",
+                            str(mcp["search_log_id"])[:8],
                         )
-                        continue
-                    await response_buffer.add(
-                        query="(mcp recall)",
-                        agent_response=response_text[:10000],
-                        result_ids=mcp.get("result_ids", []),
-                        search_log_id=mcp["search_log_id"],
-                    )
-                    logger.info(
-                        "[EVAL]  buffered MCP search_log %s for faithfulness",
-                        mcp["search_log_id"][:8],
-                    )
+                    elif should_prune:
+                        logger.info(
+                            "[P0-1] Pruned trivial/intermediate turn for cached MCP search_log %s from response_buffer",
+                            str(mcp["search_log_id"])[:8],
+                        )
+                    elif not await response_buffer.has_search_log(mcp["search_log_id"]):
+                        await response_buffer.add(
+                            query=mcp.get("tool_name", "memory_recall"),
+                            agent_response=response_text[:10000],
+                            result_ids=mcp.get("result_ids", []),
+                            search_log_id=mcp["search_log_id"],
+                        )
+                        logger.info(
+                            "[EVAL]  buffered cached MCP search_log %s for faithfulness",
+                            str(mcp["search_log_id"])[:8],
+                        )
 
                 # Check if batch threshold reached — wake persistent async worker
                 if await response_buffer.should_batch():
@@ -274,6 +481,13 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                 body=f"Faithfulness buffer capture failed: {e}",
                 severity="warning",
             )
+    if (convergence or action == "needs_refinement") and payload.conversation_id:
+        try:
+            agg_res = await run_session_aggregate_attribution(app, payload.conversation_id)
+            if agg_res.get("attributed", 0) > 0:
+                result["session_aggregate_attribution"] = agg_res
+        except Exception as agg_err:
+            logger.warning("[P1-1] session aggregate attribution on after_response error: %s", agg_err)
     return result
 
 
@@ -382,6 +596,18 @@ async def hook_before_prompt(request: Request) -> dict[str, Any]:
         )
         # Cache for after_response correlation
         if log_id:
+            conv_id = payload.conversation_id
+            if conv_id:
+                s_recalls = getattr(app.state, "session_recalls", None)
+                if s_recalls is None:
+                    s_recalls = {}
+                    app.state.session_recalls = s_recalls
+                s_recalls.setdefault(conv_id, []).append({
+                    "search_log_id": log_id,
+                    "result_ids": log_result_ids,
+                    "query": query_preview,
+                    "created_at": time.time(),
+                })
             prev_mcp_calls = list((existing or {}).get("mcp_calls") or [])
             recent_searches[key] = {
                 "log_id": log_id,
@@ -412,6 +638,13 @@ async def hook_session_end(request: Request) -> dict[str, Any]:
         refiner=app.state.refiner,
     )
     flushed = result.get("flushed", False)
+    if payload.conversation_id:
+        try:
+            agg_res = await run_session_aggregate_attribution(app, payload.conversation_id)
+            if agg_res.get("attributed", 0) > 0:
+                result["session_aggregate_attribution"] = agg_res
+        except Exception as agg_err:
+            logger.warning("[P1-1] session aggregate attribution on session_end error: %s", agg_err)
     logger.info(
         "[WRITE] session_end → conversation=%s flushed=%s",
         payload.conversation_id[:8] if payload.conversation_id else "?",
@@ -437,6 +670,18 @@ async def hook_mcp_callback(request: Request) -> dict[str, Any]:
     payload = MCPCallbackPayload.model_validate(raw)
     recent_searches: dict = app.state.recent_searches
     key = payload.session_id
+
+    if payload.session_id and payload.search_log_id:
+        s_recalls = getattr(app.state, "session_recalls", None)
+        if s_recalls is None:
+            s_recalls = {}
+            app.state.session_recalls = s_recalls
+        s_recalls.setdefault(payload.session_id, []).append({
+            "search_log_id": str(payload.search_log_id),
+            "result_ids": payload.result_ids or [],
+            "query": payload.tool_name or "mcp_recall",
+            "created_at": time.time(),
+        })
 
     if key in recent_searches:
         # Session already has a before_prompt entry — append MCP call
@@ -501,7 +746,16 @@ async def hook_session_timeout_check(request: Request) -> dict[str, Any]:
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             if dt <= cutoff:
-                timed_out.append(s["id"])
+                s_id = s["id"]
+                timed_out.append(s_id)
+                try:
+                    await run_session_aggregate_attribution(app, s_id)
+                except Exception as agg_err:
+                    logger.warning(
+                        "[P1-1] session aggregate attribution timeout error for %s: %s",
+                        s_id[:8],
+                        agg_err,
+                    )
         except (ValueError, TypeError):
             continue
     return {"timed_out_sessions": timed_out}

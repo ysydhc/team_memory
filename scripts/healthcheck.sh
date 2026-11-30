@@ -236,7 +236,7 @@ fi
 
 # 5. Web Service
 printf "  %-22s" "Web (port ${PORT}):"
-HEALTH_RESP=$(curl -sf --max-time 3 "${WEB_URL}/health" 2>/dev/null)
+HEALTH_RESP=$(curl -sf --max-time 8 "${WEB_URL}/health" 2>/dev/null)
 if [ $? -eq 0 ]; then
     STATUS=$(echo "$HEALTH_RESP" | "${_TM_PYTHON}" -c \
         "import sys,json; print(json.loads(sys.stdin.read()).get('status','ok'))" \

@@ -40,6 +40,32 @@ _OBSERVED_CODING_TOOLS = {
 }
 
 
+def is_get_tool(tool_name: str, tool_args: dict | None = None) -> tuple[bool, str]:
+    """Check if tool call is memory_get and extract target experience_id."""
+    eff_tool = tool_name
+    eff_args = tool_args or {}
+    if tool_name == "call_mcp_tool" and isinstance(tool_args, dict):
+        eff_tool = str(tool_args.get("ToolName") or tool_args.get("tool_name") or "")
+        inner_input = tool_args.get("Arguments") or tool_args.get("arguments") or tool_args.get("tool_input") or {}
+        if isinstance(inner_input, dict):
+            eff_args = inner_input
+
+    low = eff_tool.lower()
+    if (
+        low in ("memory_get", "get_experience", "exp_get")
+        or low.endswith(":memory_get")
+        or low.endswith("__memory_get")
+    ):
+        eid = str(
+            eff_args.get("experience_id")
+            or eff_args.get("id")
+            or eff_args.get("exp_id")
+            or ""
+        ).strip()
+        return True, eid
+    return False, ""
+
+
 def main() -> None:
     input_data = parse_stdin_json()
     if not input_data:
@@ -55,6 +81,25 @@ def main() -> None:
     conversation_id = input_data.get("conversationId") or input_data.get("conversation_id") or ""
     workspace_roots = input_data.get("workspacePaths") or input_data.get("workspace_roots") or []
     error_text = str(input_data.get("error") or "")
+
+    # Detect memory_get L2 expansions (0-token strong signal)
+    is_get, get_eid = is_get_tool(tool_name, tool_args)
+    if is_get and get_eid and conversation_id and not error_text:
+        post_hook_fire_and_forget(
+            "tool_observation",
+            {
+                "conversation_id": conversation_id,
+                "workspace_roots": workspace_roots if isinstance(workspace_roots, list) else [],
+                "step_index": input_data.get("stepIdx", 0),
+                "tool_name": "memory_get",
+                "experience_id": get_eid,
+                "command_summary": f"memory_get {get_eid}",
+                "succeeded": True,
+                "source_platform": "antigravity",
+            },
+        )
+        print_empty()
+        return
 
     if is_recall_tool(tool_name, tool_args):
         search_log_id, result_ids = extract_result_ids(input_data.get("tool_response", ""))

@@ -820,12 +820,17 @@ async def process_after_response(
                 msg_threshold,
             )
 
-    # Signal 3: Antigravity NO_TOOL_CALL with substantive tool trajectory
-    if not converged and input_data.get("termination_reason") == "NO_TOOL_CALL" and len(tool_obs) >= 2:
+    # Signal 3: Antigravity NO_TOOL_CALL or fully_idle with substantive tool trajectory
+    if not converged and (
+        (input_data.get("termination_reason") == "NO_TOOL_CALL" and len(tool_obs) >= 2)
+        or (input_data.get("fully_idle") and (len(tool_obs) >= 1 or len(response_text) >= 100))
+    ):
         converged = True
         logger.info(
-            "[CONVERGE] session=%s termination_reason=NO_TOOL_CALL with %d tool_obs",
+            "[CONVERGE] session=%s termination_reason=%s fully_idle=%s with %d tool_obs",
             session_id[:8],
+            input_data.get("termination_reason"),
+            input_data.get("fully_idle"),
             len(tool_obs),
         )
 

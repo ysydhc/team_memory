@@ -140,12 +140,35 @@ async def record_implicit_positive_feedback(
     search_log_id: str | None = None,
     tenant_id: str | None = None,
     daily_cap: int = POSITIVE_DAILY_CAP,
+    source: str = IMPLICIT_FEEDBACK_SOURCE,
+    weight: float | None = None,
 ) -> dict[str, Any]:
-    """Record idempotent, daily-capped implicit positive feedback (weight=0.5)."""
-    if not was_used or faithfulness_score < POSITIVE_FAITHFULNESS_THRESHOLD:
+    """Record idempotent, daily-capped implicit positive feedback.
+
+    P0-1 & P0-2:
+    - Decoupled from whole-response faithfulness >= 0.7 when adopted_ids is present
+      or source is rule-based (localized adoption in coding trajectories).
+    - Tiered weights: 0.5 for high faithfulness (>= 0.7) / rule matches,
+      0.3 for partial/localized adoption (< 0.7).
+    """
+    if not was_used:
+        return {"recorded": 0, "skipped_reason": "not_used"}
+
+    is_explicit_adoption = bool(adopted_ids) or source.startswith("implicit_rule")
+    if not is_explicit_adoption and faithfulness_score < POSITIVE_FAITHFULNESS_THRESHOLD:
         return {"recorded": 0, "skipped_reason": "below_threshold"}
+
     if relevance_score is not None and relevance_score < HIGH_RELEVANCE_THRESHOLD:
         return {"recorded": 0, "skipped_reason": "low_relevance"}
+
+    # Tiered weight: 0.5 for high faithfulness/rule matches, 0.3 for localized adoption
+    if weight is None:
+        if faithfulness_score >= POSITIVE_FAITHFULNESS_THRESHOLD or source.startswith("implicit_rule"):
+            effective_weight = 0.5
+        else:
+            effective_weight = 0.3
+    else:
+        effective_weight = float(weight)
 
     target_ids = resolve_positive_target_ids(result_ids, used_indices, adopted_ids=adopted_ids)
     if not target_ids:
@@ -181,7 +204,7 @@ async def record_implicit_positive_feedback(
                             {"tid": str(eff_tenant_id)},
                         )
 
-            comment = f"implicit_positive: score={faithfulness_score:.2f}"
+            comment = f"{source}: score={faithfulness_score:.2f}, weight={effective_weight:.2f}"
             if relevance_score is not None:
                 comment += f", relevance={relevance_score:.2f}"
 
@@ -217,7 +240,7 @@ async def record_implicit_positive_feedback(
                         {
                             "tid": eff_tenant_id,
                             "eid": exp_uuid,
-                            "source": IMPLICIT_FEEDBACK_SOURCE,
+                            "source": source,
                             "day_ago": day_ago,
                         },
                     )
@@ -235,7 +258,7 @@ async def record_implicit_positive_feedback(
                                 (tenant_id, experience_id, rating, comment, feedback_by,
                                  source, weight, search_log_id, created_at)
                             VALUES
-                                (:tid, :eid, 4, :comment, 'implicit_judge',
+                                (:tid, :eid, 4, :comment, :source,
                                  :source, :weight, :sl_id, NOW())
                             ON CONFLICT (tenant_id, experience_id, search_log_id, source)
                             WHERE search_log_id IS NOT NULL
@@ -247,8 +270,8 @@ async def record_implicit_positive_feedback(
                             "tid": eff_tenant_id,
                             "eid": exp_uuid,
                             "comment": comment,
-                            "source": IMPLICIT_FEEDBACK_SOURCE,
-                            "weight": IMPLICIT_FEEDBACK_WEIGHT,
+                            "source": source,
+                            "weight": effective_weight,
                             "sl_id": sl_uuid,
                         },
                     )
@@ -260,7 +283,7 @@ async def record_implicit_positive_feedback(
                                 (tenant_id, experience_id, rating, comment, feedback_by,
                                  source, weight, search_log_id, created_at)
                             VALUES
-                                (:tid, :eid, 4, :comment, 'implicit_judge',
+                                (:tid, :eid, 4, :comment, :source,
                                  :source, :weight, NULL, NOW())
                             RETURNING id
                             """
@@ -269,8 +292,8 @@ async def record_implicit_positive_feedback(
                             "tid": eff_tenant_id,
                             "eid": exp_uuid,
                             "comment": comment,
-                            "source": IMPLICIT_FEEDBACK_SOURCE,
-                            "weight": IMPLICIT_FEEDBACK_WEIGHT,
+                            "source": source,
+                            "weight": effective_weight,
                         },
                     )
 
@@ -285,7 +308,7 @@ async def record_implicit_positive_feedback(
                             WHERE id = :eid AND tenant_id = :tid
                             """
                         ),
-                        {"eid": exp_uuid, "tid": eff_tenant_id, "delta": 1.0 * IMPLICIT_FEEDBACK_WEIGHT},
+                        {"eid": exp_uuid, "tid": eff_tenant_id, "delta": 1.0 * effective_weight},
                     )
                     recorded += 1
 
@@ -305,14 +328,16 @@ def evaluate_negative_candidates(
 ) -> list[tuple[str, str, int, float]]:
     """Pure aggregation over judged search_logs to identify repeated high-relevance non-adoptions.
 
+    P1-1: Deduplicates multiple recalls within the same conversation session
+    to prevent a single multi-turn session from falsely inflating the negative recall count.
     Returns list of `(tenant_id_str, experience_id_str, recall_count, avg_relevance)`.
     """
-    # (tenant_id, exp_id) -> {"total": int, "any_used": bool, "relevances": list[float], "scores": list[float]}
-    stats: dict[tuple[str, str], dict[str, Any]] = defaultdict(
-        lambda: {"total": 0, "any_used": False, "relevances": [], "scores": []}
+    # First pass: aggregate by (tenant_id, exp_id, conv_id)
+    session_buckets: dict[tuple[str, str, str], dict[str, Any]] = defaultdict(
+        lambda: {"was_used": False, "relevances": [], "scores": []}
     )
 
-    for row in search_log_rows:
+    for idx, row in enumerate(search_log_rows):
         if row.get("is_noise") is True:
             continue
         was_used = row.get("was_used")
@@ -332,6 +357,20 @@ def evaluate_negative_candidates(
         if not tid:
             continue
 
+        # Extract conversation/session identifier
+        stage_metrics = row.get("stage_metrics") or {}
+        if isinstance(stage_metrics, str):
+            try:
+                stage_metrics = json.loads(stage_metrics)
+            except Exception:
+                stage_metrics = {}
+        conv_id = (
+            str(row.get("conversation_id") or "")
+            or str(stage_metrics.get("conversation_id") or "")
+            or str(row.get("id") or "")
+            or f"log_{idx}"
+        )
+
         rel = row.get("relevance_score")
         rel_val = float(rel) if isinstance(rel, (int, float)) else None
 
@@ -341,15 +380,28 @@ def evaluate_negative_candidates(
             if not eid or eid in seen_in_log:
                 continue
             seen_in_log.add(eid)
-            bucket = stats[(tid, eid)]
-            bucket["total"] += 1
+
+            s_key = (tid, eid, conv_id)
+            bucket = session_buckets[s_key]
             if bool(was_used):
-                bucket["any_used"] = True
+                bucket["was_used"] = True
             if rel_val is not None:
                 bucket["relevances"].append(rel_val)
             score_val = _extract_result_score(entry)
             if score_val is not None:
                 bucket["scores"].append(score_val)
+
+    # Second pass: aggregate session-level outcomes to (tenant_id, exp_id)
+    stats: dict[tuple[str, str], dict[str, Any]] = defaultdict(
+        lambda: {"total": 0, "any_used": False, "relevances": [], "scores": []}
+    )
+    for (tid, eid, _conv), s_data in session_buckets.items():
+        b = stats[(tid, eid)]
+        b["total"] += 1
+        if s_data["was_used"]:
+            b["any_used"] = True
+        b["relevances"].extend(s_data["relevances"])
+        b["scores"].extend(s_data["scores"])
 
     candidates: list[tuple[str, str, int, float]] = []
     for (tid, eid), b in stats.items():
@@ -403,7 +455,7 @@ async def scan_and_record_implicit_negative_feedback(
                 await session.execute(
                     sa_text(
                         f"""
-                        SELECT tenant_id, result_ids, was_used, relevance_score, is_noise
+                        SELECT tenant_id, result_ids, was_used, relevance_score, is_noise, stage_metrics, project
                         FROM search_logs
                         WHERE created_at >= :since_ts
                           AND was_used IS NOT NULL
@@ -423,6 +475,8 @@ async def scan_and_record_implicit_negative_feedback(
                     "was_used": r[2],
                     "relevance_score": r[3],
                     "is_noise": r[4],
+                    "stage_metrics": r[5] if len(r) > 5 else None,
+                    "project": r[6] if len(r) > 6 else None,
                 }
                 for r in rows
             ]
