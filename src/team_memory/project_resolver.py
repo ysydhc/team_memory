@@ -450,6 +450,141 @@ def _prompt_matches_keyword(prompt_lower: str, keyword: str) -> bool:
     return bool(re.search(pattern, prompt_lower))
 
 
+_WORKTREE_SUFFIX_TOKENS = frozenset(
+    {
+        "wt",
+        "worktree",
+        "feature",
+        "feat",
+        "fix",
+        "bugfix",
+        "hotfix",
+        "opt",
+        "tmp",
+        "temp",
+        "test",
+        "review",
+        "exp",
+        "release",
+    }
+)
+
+
+def match_file_to_candidate_root(
+    file_path: str,
+    candidate_roots: list[str],
+) -> str | None:
+    """Match a target file path to one of *candidate_roots*, including external Git worktrees.
+
+    Safety rules against false positives (e.g. ``xsdk`` vs ``xsdk-proto``, ``adx`` vs
+    ``adx-sdk-ios``, or leaf filenames like ``agent-common-notes.md``):
+      1. Direct root containment (longest root path wins).
+      2. Exact directory ancestor segment ``/<repo_basename>/`` (longest basename wins).
+      3. External worktree directory segment ``/<repo_basename>-<suffix>/`` ONLY on
+         directory ancestors (never leaf file names with extensions unless the path
+         itself is an existing directory):
+           - If the ancestor directory exists on disk:
+             * ``.git`` is a directory -> standalone main repo, NEVER match as a worktree;
+             * ``.git`` is a file -> verify ``gitdir: .../<main>/.git/worktrees/...`` points
+               to a main repository whose basename matches ``repo_basename``.
+           - If the ancestor directory does not exist on disk (e.g. synthetic test paths
+             or cleaned ``/tmp`` worktrees), require ``<suffix>`` to contain a digit
+             (e.g. ``559``, ``559-opt2``, ``wt1``) or start with an explicit worktree token
+             (``wt``, ``worktree``, ``feature``, ``opt``, ``fix``, etc.), preventing
+             ``xsdk-proto`` or ``adx-sdk-ios`` from matching ``xsdk`` or ``adx``.
+    """
+    raw_tf = (file_path or "").strip()
+    if not raw_tf or not candidate_roots:
+        return None
+
+    clean_roots = [r.strip().rstrip("/") for r in candidate_roots if r and r.strip()]
+    if not clean_roots:
+        return None
+
+    roots_by_path_len = sorted(clean_roots, key=len, reverse=True)
+    roots_by_name_len = sorted(clean_roots, key=lambda r: len(Path(r).name), reverse=True)
+
+    tf_clean = raw_tf.rstrip("/")
+    tf_path = Path(tf_clean)
+    tf_norm = str(tf_path)
+
+    # 1. Direct containment
+    for root in roots_by_path_len:
+        root_norm = str(Path(root))
+        if (
+            tf_clean == root
+            or tf_clean.startswith(root + "/")
+            or tf_norm == root_norm
+            or tf_norm.startswith(root_norm.rstrip("/") + "/")
+        ):
+            return root
+
+    # 2. Exact directory ancestor segment /<repo_basename>/
+    # Exclude leaf file name unless raw_tf ended with '/' or is an existing directory.
+    is_dir_target = raw_tf.endswith("/") or tf_path.is_dir()
+    dir_Target_str = tf_clean + "/" if is_dir_target else str(tf_path.parent).rstrip("/") + "/"
+    for root in roots_by_name_len:
+        bname = Path(root).name
+        if bname and f"/{bname}/" in dir_Target_str:
+            return root
+
+    # 3. External worktree directory segment /<repo_basename>-<suffix>/
+    ancestor_Target = tf_path if is_dir_target else tf_path.parent
+    ancestors: list[Path] = []
+    cur = ancestor_Target
+    while True:
+        if cur.name and cur.name not in (".", "/"):
+            ancestors.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+
+    for anc in ancestors:
+        seg = anc.name
+        seg_lower = seg.lower()
+        for root in roots_by_name_len:
+            bname = Path(root).name
+            if len(bname) < 3:
+                continue
+            prefix = bname.lower() + "-"
+            if not seg_lower.startswith(prefix):
+                continue
+            suffix = seg[len(prefix) :]
+            if not suffix:
+                continue
+
+            if anc.is_absolute() and anc.exists():
+                dot_git = anc / ".git"
+                if dot_git.is_dir():
+                    # Standalone repository (e.g. xsdk-proto/.git/) — never treat as worktree of xsdk
+                    continue
+                if dot_git.is_file():
+                    try:
+                        first_line = dot_git.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+                        if first_line.startswith("gitdir:"):
+                            gitdir_raw = first_line[len("gitdir:") :].strip()
+                            gitdir_path = Path(gitdir_raw)
+                            if not gitdir_path.is_absolute():
+                                gitdir_path = (anc / gitdir_path).resolve()
+                            # Expect .../<main-repo>/.git/worktrees/<wt-name>
+                            if (
+                                gitdir_path.parent.name == "worktrees"
+                                and gitdir_path.parent.parent.name == ".git"
+                            ):
+                                owner_repo = gitdir_path.parent.parent.parent.name
+                                if owner_repo.lower() == bname.lower():
+                                    return root
+                            continue
+                    except Exception:
+                        continue
+                # Existing ordinary directory without .git file: require explicit worktree suffix shape
+            first_tok = re.split(r"[-_.]", suffix.lower(), maxsplit=1)[0]
+            if any(ch.isdigit() for ch in suffix) or first_tok in _WORKTREE_SUFFIX_TOKENS:
+                return root
+
+    return None
+
+
 def resolve_multi_root_project(
     workspace_roots: list[str] | None = None,
     prompt: str = "",
@@ -472,22 +607,12 @@ def resolve_multi_root_project(
     # 2. Candidate roots (non-empty)
     candidate_roots = [r.strip() for r in (workspace_roots or []) if r and r.strip()]
 
-    # 3. Check target_files against candidate roots
+    # 3. Check target_files against candidate roots (including verified external worktrees)
     if target_files and candidate_roots:
         for tf in target_files:
-            if not tf:
-                continue
-            tf_norm = str(Path(tf))
-            for root in candidate_roots:
-                root_norm = str(Path(root))
-                root_name = Path(root).name
-                if (
-                    tf.startswith(root)
-                    or tf_norm == root_norm
-                    or tf_norm.startswith(root_norm.rstrip("/") + "/")
-                    or (root_name and f"/{root_name}/" in tf)
-                ):
-                    return (resolve_project(cwd=root), True)
+            matched_root = match_file_to_candidate_root(tf, candidate_roots)
+            if matched_root:
+                return (resolve_project(cwd=matched_root), True)
 
     # 4. Check prompt (if non-empty)
     if prompt and prompt.strip():

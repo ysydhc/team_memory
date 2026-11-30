@@ -22,28 +22,33 @@ _META_TAG_RE = re.compile(
     r"<(ADDITIONAL_METADATA|CONTEXT_SUMMARY)>.*?</\1>",
     re.DOTALL,
 )
+_UNCLOSED_META_TAG_RE = re.compile(
+    r"<(ADDITIONAL_METADATA|CONTEXT_SUMMARY)\b.*",
+    re.DOTALL,
+)
 
 
 def resolve_antigravity_transcript_path(transcript_path: str, conversation_id: str = "") -> str:
-    """Return existing transcript_path or fallback to ~/.gemini/antigravity/brain/<conv_id>/.../transcript.jsonl."""
+    """Return existing transcript_path or fallback across ~/.gemini/antigravity*/brain/<conv_id>/.../transcript.jsonl."""
     if transcript_path and os.path.isfile(transcript_path):
         return transcript_path
     conv_id = (conversation_id or "").strip()
     if conv_id.startswith("agy-"):
         conv_id = conv_id[4:]
-    if conv_id:
-        candidate = (
-            Path.home()
-            / ".gemini"
-            / "antigravity"
-            / "brain"
-            / conv_id
-            / ".system_generated"
-            / "logs"
-            / "transcript.jsonl"
-        )
-        if candidate.is_file():
-            return str(candidate)
+    if conv_id and "/" not in conv_id and "\\" not in conv_id and ".." not in conv_id:
+        gemini_root = Path.home() / ".gemini"
+        for product_dir in ("antigravity", "antigravity-cli", "antigravity-ide"):
+            candidate = (
+                gemini_root
+                / product_dir
+                / "brain"
+                / conv_id
+                / ".system_generated"
+                / "logs"
+                / "transcript.jsonl"
+            )
+            if candidate.is_file():
+                return str(candidate)
     return transcript_path
 
 
@@ -56,7 +61,8 @@ def clean_antigravity_user_input(raw: str) -> str:
         extracted = match.group(1).strip()
         if extracted:
             return extracted
-    cleaned = _META_TAG_RE.sub("", raw).strip()
+    cleaned = _META_TAG_RE.sub("", raw)
+    cleaned = _UNCLOSED_META_TAG_RE.sub("", cleaned).strip()
     return cleaned
 
 
@@ -328,8 +334,96 @@ def parse_antigravity_transcript(transcript_path: str, since_step: int = -1) -> 
     }
 
 
+def inspect_antigravity_turn_state(transcript_path: str, tail_bytes: int = 131072) -> tuple[bool, int, str]:
+    """Fast O(1) tail inspection of an Antigravity transcript.jsonl.
+
+    Scans backwards from EOF (reading at most *tail_bytes* first, falling back to
+    full parse only if inconclusive) to avoid re-reading multi-MB transcripts on
+    every mid-turn PreInvocation step.
+
+    Returns:
+        ``(has_assistant_after_last_user, last_user_step_index, last_user_prompt)``
+    """
+    if not transcript_path or not os.path.isfile(transcript_path):
+        return (False, -1, "")
+
+    try:
+        file_size = os.path.getsize(transcript_path)
+        if file_size == 0:
+            return (False, -1, "")
+
+        read_full = file_size <= tail_bytes
+        with open(transcript_path, "rb") as bf:
+            if not read_full:
+                bf.seek(file_size - tail_bytes)
+            chunk = bf.read().decode("utf-8", errors="replace")
+
+        lines = (chunk[:-1] if chunk.endswith("\n") else chunk).split("\n")
+        if not read_full and lines:
+            # Drop potentially partial first line when seeking mid-file
+            lines = lines[1:]
+
+        for rev_offset, raw_line in enumerate(reversed(lines)):
+            raw_line = raw_line.rstrip("\r").strip()
+            if not raw_line:
+                continue
+            try:
+                entry = json.loads(raw_line)
+            except Exception:
+                continue
+
+            step_type = entry.get("type", "")
+            if step_type == "PLANNER_RESPONSE":
+                content = str(entry.get("content") or "").strip()
+                thinking = str(entry.get("thinking") or "").strip()
+                raw_tools = entry.get("tool_calls") or []
+                if content or thinking or raw_tools:
+                    return (True, -1, "")
+            elif step_type == "USER_INPUT":
+                truncated = entry.get("truncated_fields") or []
+                raw_content = str(entry.get("content") or "")
+                is_content_truncated = isinstance(truncated, list) and "content" in truncated
+                if is_content_truncated and not _USER_REQ_RE.search(raw_content):
+                    if read_full:
+                        line_idx = len(lines) - 1 - rev_offset
+                        full_entry = _resolve_full_transcript_line(transcript_path, line_idx)
+                        if full_entry:
+                            raw_content = str(full_entry.get("content") or "")
+                    else:
+                        # Truncated USER_INPUT beyond partial tail line-index knowledge: fall back to full parse
+                        break
+                user_text = clean_antigravity_user_input(raw_content)
+                if user_text:
+                    step_idx = entry.get("step_index")
+                    eff_idx = step_idx if isinstance(step_idx, int) else 0
+                    return (False, eff_idx, user_text)
+                # Empty cleaned USER_INPUT (e.g. pure <CONTEXT_SUMMARY> compaction event): keep scanning backwards
+
+        if read_full:
+            return (False, -1, "")
+    except Exception:
+        pass
+
+    parsed = parse_antigravity_transcript(transcript_path)
+    turns = parsed.get("turns") or []
+    if not turns:
+        return (False, -1, "")
+    if turns[-1].get("role") == "assistant":
+        return (True, -1, str(parsed.get("last_user_input") or ""))
+    last_u = turns[-1]
+    step_idx = last_u.get("step_index")
+    return (
+        False,
+        step_idx if isinstance(step_idx, int) else 0,
+        str(parsed.get("last_user_input") or ""),
+    )
+
+
 def read_last_user_from_antigravity_transcript(transcript_path: str) -> str:
     """Read the latest clean USER_INPUT prompt from an Antigravity transcript.jsonl."""
+    has_asst, _step_idx, prompt = inspect_antigravity_turn_state(transcript_path)
+    if not has_asst and prompt:
+        return prompt
     parsed = parse_antigravity_transcript(transcript_path)
     return str(parsed.get("last_user_input") or "")
 

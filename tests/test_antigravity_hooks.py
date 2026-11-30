@@ -419,3 +419,348 @@ class TestToolObservationAndConvergence:
         )
         assert conv is True
 
+
+# ---------------------------------------------------------------------------
+# Phase 5: Multi-Root Workspace Routing, lastUserInput & O(1) Turn-State Gate
+# ---------------------------------------------------------------------------
+
+
+class TestAntigravityMultiRootAndTurnState:
+    def test_session_start_promotes_prompt_matched_workspace_and_sends_prompt(self) -> None:
+        from team_memory.hooks.platforms.antigravity.session_start import main as sess_start_main
+
+        mock_start = httpx.Response(
+            200,
+            text=json.dumps({"l0_manifest": "[TM L0 Manifest | project=adx_sdk_ios]"}),
+            request=httpx.Request("POST", "http://127.0.0.1:3901/hooks/session_start"),
+        )
+        stdin_payload = {
+            "conversationId": "conv-multi-1",
+            "workspacePaths": [
+                "/work/ad_learning",
+                "/work/baidu/adx-sdk-android",
+                "/work/baidu/adx-sdk-ios",
+                "/work/baidu/agent-common",
+            ],
+            "cwd": "/work/baidu/adx-sdk-android",
+            "lastUserInput": (
+                "<CONTEXT_SUMMARY>Previously touched adx-sdk-android</CONTEXT_SUMMARY>\n"
+                "<USER_REQUEST>\n请在 /work/baidu/adx-sdk-ios 工程中补齐竞价参数\n</USER_REQUEST>\n"
+                "<ADDITIONAL_METADATA>time=now</ADDITIONAL_METADATA>"
+            ),
+        }
+        buf = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(json.dumps(stdin_payload))),
+            patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_start) as mock_post,
+            patch("sys.stdout", buf),
+        ):
+            sess_start_main()
+
+        sent_json = mock_post.call_args.kwargs["json"]
+        assert sent_json["workspace_roots"][0] == "/work/baidu/adx-sdk-ios"
+        assert sent_json["prompt"] == "请在 /work/baidu/adx-sdk-ios 工程中补齐竞价参数"
+        out = json.loads(buf.getvalue().strip())
+        assert "project=adx_sdk_ios" in out["injectSteps"][0]["systemMessage"]["systemMessage"]
+
+    def test_pre_invocation_reads_last_user_input_and_skips_mid_turn_via_tail_state(
+        self, tmp_path: Path
+    ) -> None:
+        from team_memory.hooks.platforms.antigravity.pre_invocation import main as pre_inv_main
+
+        t_file = tmp_path / "transcript.jsonl"
+        # Step 0: USER_INPUT followed by SYSTEM_MESSAGE (start of turn 1 -> should fire)
+        steps = [
+            {
+                "step_index": 0,
+                "type": "USER_INPUT",
+                "content": "<USER_REQUEST>优化 agent-common 的门禁脚本</USER_REQUEST>",
+            },
+            {"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "[TM L0 Manifest]"},
+        ]
+        t_file.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in steps) + "\n")
+
+        mock_pre = httpx.Response(
+            200,
+            text=json.dumps({"l1_context": "[TM L1 Context]\n- [tm://exp/88889999] Gate script tip"}),
+            request=httpx.Request("POST", "http://127.0.0.1:3901/hooks/before_prompt"),
+        )
+        stdin_base = {
+            "conversationId": f"conv-pre-{tmp_path.name}",
+            "workspacePaths": ["/work/adx-sdk-android", "/work/agent-common"],
+            "cwd": "/work/adx-sdk-android",
+            "transcriptPath": str(t_file),
+            "lastUserInput": "<USER_REQUEST>优化 agent-common 的门禁脚本</USER_REQUEST>",
+        }
+
+        # 1. Start of turn: fires once and promotes /work/agent-common
+        buf1 = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(json.dumps(stdin_base))),
+            patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_pre) as mock_post1,
+            patch("sys.stdout", buf1),
+        ):
+            pre_inv_main()
+        assert mock_post1.call_count == 1
+        assert mock_post1.call_args.kwargs["json"]["workspace_roots"][0] == "/work/agent-common"
+        assert "TM L1 Context" in json.loads(buf1.getvalue())["injectSteps"][0]["ephemeralMessage"]
+
+        # 2. Duplicate PreInvocation before planner step on same step_index -> suppressed
+        buf2 = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(json.dumps(stdin_base))),
+            patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_pre) as mock_post2,
+            patch("sys.stdout", buf2),
+        ):
+            pre_inv_main()
+        assert mock_post2.call_count == 0
+        assert json.loads(buf2.getvalue()) == {}
+
+        # 3. Mid-turn after PLANNER_RESPONSE + pure <CONTEXT_SUMMARY> compaction -> skipped in O(1)
+        steps.extend(
+            [
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": "read_file", "args": {"Path": "/work/agent-common/a.sh"}}],
+                },
+                {
+                    "step_index": 3,
+                    "type": "USER_INPUT",
+                    "content": "<CONTEXT_SUMMARY>Compacted mid-turn state</CONTEXT_SUMMARY>",
+                },
+            ]
+        )
+        t_file.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in steps) + "\n")
+        buf3 = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(json.dumps(stdin_base))),
+            patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_pre) as mock_post3,
+            patch("sys.stdout", buf3),
+        ):
+            pre_inv_main()
+        assert mock_post3.call_count == 0
+        assert json.loads(buf3.getvalue()) == {}
+
+        # 4. Subsequent user turn with the exact same prompt text at a new step_index -> fires again!
+        steps.append(
+            {
+                "step_index": 10,
+                "type": "USER_INPUT",
+                "content": "<USER_REQUEST>优化 agent-common 的门禁脚本</USER_REQUEST>",
+            }
+        )
+        t_file.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in steps) + "\n")
+        buf4 = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(json.dumps(stdin_base))),
+            patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_pre) as mock_post4,
+            patch("sys.stdout", buf4),
+        ):
+            pre_inv_main()
+        assert mock_post4.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_stop_and_after_response_infer_worktree_project_from_target_files(
+        self, tmp_path: Path
+    ) -> None:
+        from unittest.mock import AsyncMock, MagicMock
+
+        from team_memory.daemon.refinement.pipeline import process_after_response
+        from team_memory.daemon.runtime.config import DaemonConfig
+        from team_memory.hooks.platforms.antigravity.stop import main as stop_main
+
+        ws_android = tmp_path / "adx-sdk-android"
+        ws_common = tmp_path / "agent-common"
+        for d in (ws_android, ws_common):
+            d.mkdir()
+            (d / ".tm.toml").write_text(f'[project]\nname = "{d.name.replace("-", "_")}"\n')
+
+        mock_stop = httpx.Response(
+            200,
+            text=json.dumps({"action": "ok"}),
+            request=httpx.Request("POST", "http://127.0.0.1:3901/hooks/after_response"),
+        )
+        stop_stdin = {
+            "conversationId": "conv-stop-wt",
+            "workspacePaths": [str(ws_android), str(ws_common)],
+            "cwd": str(ws_android),
+            "lastUserInput": "<USER_REQUEST>优化</USER_REQUEST>",
+            "last_assistant_message": "已完成 agent-common 门禁脚本改造并通过单测。",
+            "recent_tools": [
+                {
+                    "tool": "edit_file",
+                    "target_files": ["/tmp/agent-common-559-opt2/scripts/pre-cr-gate.sh"],
+                }
+            ],
+        }
+        buf_out = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(json.dumps(stop_stdin))),
+            patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_stop) as mock_post,
+            patch("sys.stdout", buf_out),
+        ):
+            stop_main()
+
+        sent_payload = mock_post.call_args.kwargs["json"]
+        assert sent_payload["workspace_roots"][0] == str(ws_common)
+        assert sent_payload["target_files"] == ["/tmp/agent-common-559-opt2/scripts/pre-cr-gate.sh"]
+
+        async with ConversationBuffer(db_path=str(tmp_path / "after.db")) as conv_buf:
+            await conv_buf.ensure_session("conv-stop-wt", "adx_sdk_android")
+            sink = MagicMock()
+            refiner = MagicMock()
+            refiner.mark_for_refinement = AsyncMock(return_value=None)
+            res = await process_after_response(
+                input_data=sent_payload,
+                config=DaemonConfig(),
+                sink=sink,
+                buf=conv_buf,
+                detector=ConvergenceDetector(),
+                refiner=refiner,
+            )
+            assert res["project"] == "agent_common"
+
+    def test_resolve_antigravity_transcript_path_supports_cli_and_ide_variants(
+        self, tmp_path: Path
+    ) -> None:
+        from team_memory.hooks.core.transcript import resolve_antigravity_transcript_path
+
+        cli_log = (
+            tmp_path
+            / ".gemini"
+            / "antigravity-cli"
+            / "brain"
+            / "conv-cli-42"
+            / ".system_generated"
+            / "logs"
+            / "transcript.jsonl"
+        )
+        cli_log.parent.mkdir(parents=True)
+        cli_log.write_text("{}\n")
+
+        with patch("team_memory.hooks.core.transcript.Path.home", return_value=tmp_path):
+            resolved = resolve_antigravity_transcript_path("", "agy-conv-cli-42")
+            rejected = resolve_antigravity_transcript_path("", "../escape")
+        assert resolved == str(cli_log)
+        assert rejected == ""
+
+    def test_worktree_matcher_rejects_sibling_repos_and_leaf_filenames(self, tmp_path: Path) -> None:
+        from team_memory.hooks.platforms.antigravity import extract_antigravity_workspaces
+        from team_memory.project_resolver import match_file_to_candidate_root, resolve_multi_root_project
+
+        ws_xsdk = tmp_path / "xsdk"
+        ws_common = tmp_path / "agent-common"
+        sibling_proto = tmp_path / "xsdk-proto"
+        for d in (ws_xsdk, ws_common, sibling_proto):
+            d.mkdir()
+            (d / ".git").mkdir()  # Standalone git repos (.git is a directory)
+
+        # 1. Reading xsdk-proto/adx.proto when only xsdk & agent-common are mounted must NOT mis-match xsdk
+        assert (
+            match_file_to_candidate_root(
+                str(sibling_proto / "adx.proto"),
+                [str(ws_xsdk), str(ws_common)],
+            )
+            is None
+        )
+        assert (
+            match_file_to_candidate_root(
+                "/virtual/dev/adx-sdk-ios/BaiduMobAdSDK/Foo.m",
+                ["/work/adx", "/work/agent-common"],
+            )
+            is None
+        )
+        # 2. Leaf filename starting with <repo>- must NOT match
+        assert (
+            match_file_to_candidate_root(
+                "/tmp/docs/agent-common-notes.md",
+                [str(ws_xsdk), str(ws_common)],
+            )
+            is None
+        )
+        # Sticky project must remain intact when target_files belongs to an unmounted sibling repo
+        proj, is_exp = resolve_multi_root_project(
+            workspace_roots=["/work/adx", "/work/agent-common"],
+            target_files=["/virtual/dev/adx-sdk-ios/BaiduMobAdSDK/Foo.m"],
+            sticky_project="adx_sdk_ios",
+        )
+        assert proj == "adx_sdk_ios"
+        assert is_exp is False
+
+        # 3. Verified linked git worktree (.git file pointing to <main>/.git/worktrees/<wt>) MUST match
+        linked_wt = tmp_path / "xsdk-custom-branch"
+        linked_wt.mkdir()
+        (linked_wt / ".git").write_text(f"gitdir: {ws_xsdk}/.git/worktrees/xsdk-custom-branch\n")
+        assert (
+            match_file_to_candidate_root(
+                str(linked_wt / "server.go"),
+                [str(ws_common), str(ws_xsdk)],
+            )
+            == str(ws_xsdk)
+        )
+
+        # 4. Newest target_file in Stop hook wins over older file
+        ordered = extract_antigravity_workspaces(
+            {"workspacePaths": [str(ws_xsdk), str(ws_common)]},
+            target_files=[str(ws_common / "scripts/a.sh"), str(ws_xsdk / "main.go")],
+        )
+        assert ordered[0] == str(ws_common)
+
+    def test_truncated_unclosed_context_summary_and_no_transcript_step_dedup(
+        self, tmp_path: Path
+    ) -> None:
+        from team_memory.hooks.core.transcript import inspect_antigravity_turn_state
+        from team_memory.hooks.platforms.antigravity.pre_invocation import main as pre_inv_main
+
+        compact_f = tmp_path / "transcript.jsonl"
+        full_f = tmp_path / "transcript_full.jsonl"
+        compact_steps = [
+            {"step_index": 0, "type": "USER_INPUT", "content": "<USER_REQUEST>真实请求</USER_REQUEST>"},
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "content": "正在处理..."},
+            {
+                "step_index": 2,
+                "type": "USER_INPUT",
+                "content": "<CONTEXT_SUMMARY>Long summary truncated before closing tag...",
+                "truncated_fields": ["content"],
+            },
+        ]
+        full_steps = [
+            compact_steps[0],
+            compact_steps[1],
+            {
+                "step_index": 2,
+                "type": "USER_INPUT",
+                "content": "<CONTEXT_SUMMARY>Long summary truncated before closing tag...</CONTEXT_SUMMARY>",
+            },
+        ]
+        compact_f.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in compact_steps) + "\n")
+        full_f.write_text("\n".join(json.dumps(s, ensure_ascii=False) for s in full_steps) + "\n")
+
+        has_asst, _, _ = inspect_antigravity_turn_state(str(compact_f))
+        assert has_asst is True
+
+        # Without transcript file on disk, incrementing stepIdx in mid-turn tool loop must NOT re-fire
+        mock_pre = httpx.Response(
+            200,
+            text=json.dumps({"l1_context": "[TM L1 Context]\n- [tm://exp/1] Tip"}),
+            request=httpx.Request("POST", "http://127.0.0.1:3901/hooks/before_prompt"),
+        )
+        conv_id = f"conv-no-tf-{tmp_path.name}"
+        for step_i, expected_calls in ((1, 1), (3, 0), (5, 0)):
+            stdin_obj = {
+                "conversationId": conv_id,
+                "cwd": "/work/agent-common",
+                "stepIdx": step_i,
+                "lastUserInput": "<USER_REQUEST>排查连接超时问题</USER_REQUEST>",
+            }
+            out_buf = io.StringIO()
+            with (
+                patch("sys.stdin", io.StringIO(json.dumps(stdin_obj))),
+                patch("team_memory.hooks.core.daemon_http.httpx.post", return_value=mock_pre) as m_post,
+                patch("sys.stdout", out_buf),
+            ):
+                pre_inv_main()
+            assert m_post.call_count == expected_calls
+
+
