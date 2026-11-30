@@ -35,6 +35,50 @@ class OrchestratedSearchResult:
     low_confidence: bool = False
 
 
+def resolve_fallback_projects(
+    project: str | None,
+    *,
+    source: str = "mcp",
+    search_config: object | None = None,
+) -> list[str] | None:
+    """Build ordered cross-project fallback list (sibling projects first, then '*' for mcp/hook)."""
+    if project in (None, "", "*", "all") or source not in ("mcp", "hook", "cli"):
+        return None
+
+    from team_memory.project_resolver import canonicalize_project_name, resolve_alias
+
+    resolved_proj = resolve_alias(project) or project
+    canon_proj = canonicalize_project_name(resolved_proj) or resolved_proj.strip()
+    fallbacks: list[str] = []
+
+    sibling_map = getattr(search_config, "sibling_projects", None)
+    if isinstance(sibling_map, dict) and sibling_map:
+        for key in dict.fromkeys((project, resolved_proj, canon_proj)):
+            raw_sibs = sibling_map.get(key)
+            if isinstance(raw_sibs, str):
+                raw_sibs = [raw_sibs]
+            for sib in raw_sibs or []:
+                sib_resolved = resolve_alias(str(sib)) or str(sib)
+                sib_canon = canonicalize_project_name(sib_resolved) or sib_resolved.strip()
+                if sib_canon and sib_canon != canon_proj and sib_canon not in fallbacks:
+                    fallbacks.append(sib_canon)
+
+    if getattr(search_config, "auto_platform_siblings", True) is not False:
+        if canon_proj.endswith("_ios") and len(canon_proj) > 4:
+            auto_sib = f"{canon_proj[:-4]}_android"
+            if auto_sib not in fallbacks:
+                fallbacks.append(auto_sib)
+        elif canon_proj.endswith("_android") and len(canon_proj) > 8:
+            auto_sib = f"{canon_proj[:-8]}_ios"
+            if auto_sib not in fallbacks:
+                fallbacks.append(auto_sib)
+
+    if source in ("mcp", "hook") and "*" not in fallbacks:
+        fallbacks.append("*")
+
+    return fallbacks or None
+
+
 class SearchOrchestrator:
     """Orchestrates search queries through the pipeline with implicit feedback.
 
@@ -108,8 +152,10 @@ class SearchOrchestrator:
                     include_promoted=include_promoted,
                     include_superseded=include_superseded,
                     intent_type=intent.intent_type,
-                    fallback_projects=(
-                        ["*"] if (source == "mcp" and project not in (None, "*", "all")) else None
+                    fallback_projects=resolve_fallback_projects(
+                        project,
+                        source=source,
+                        search_config=getattr(self._search_pipeline, "_search_config", None),
                     ),
                 )
                 pipeline_result = await self._search_pipeline.search(session, request)

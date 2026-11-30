@@ -71,8 +71,16 @@ class SearchConfig(BaseModel):
         description="Minimum 1st-pass top-1 similarity required to skip fallback LLM query expansion.",
     )
     embedding_timeout_seconds: float = Field(
-        default=2.5,
+        default=3.8,
         description="Hard timeout in seconds for a single query embedding call before degrading to FTS+Graph.",
+    )
+    sibling_projects: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Explicit cross-project sibling map (e.g. {'adx_sdk_ios': ['adx_sdk_android']}).",
+    )
+    auto_platform_siblings: bool = Field(
+        default=True,
+        description="Automatically pair <stem>_android <-> <stem>_ios sibling projects during fallback recall.",
     )
 
     # Popularity boost (反哺排序)
