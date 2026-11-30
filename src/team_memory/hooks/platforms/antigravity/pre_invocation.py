@@ -23,9 +23,12 @@ from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_antigravity_ephemeral_message, print_empty
 from team_memory.hooks.core.stdin import parse_stdin_json
 from team_memory.hooks.core.transcript import (
-    parse_antigravity_transcript,
-    read_last_user_from_antigravity_transcript,
+    inspect_antigravity_turn_state,
     resolve_antigravity_transcript_path,
+)
+from team_memory.hooks.platforms.antigravity import (
+    extract_antigravity_prompt,
+    extract_antigravity_workspaces,
 )
 
 _CONFIRMATION_WORDS = frozenset({
@@ -121,40 +124,48 @@ def main() -> None:
         return
 
     conversation_id = input_data.get("conversationId") or input_data.get("conversation_id") or ""
-    workspace_roots = input_data.get("workspacePaths") or input_data.get("workspace_roots") or []
-    if isinstance(workspace_roots, str):
-        workspace_roots = [workspace_roots]
 
     transcript_path = resolve_antigravity_transcript_path(
         input_data.get("transcriptPath") or input_data.get("transcript_path") or "",
         conversation_id,
     )
-    prompt = input_data.get("prompt") or ""
-    from_transcript = False
-    if not prompt and transcript_path:
-        parsed = parse_antigravity_transcript(transcript_path)
-        turns = parsed.get("turns") or []
-        # In Antigravity, PreInvocation fires before EVERY planner step in a tool loop.
-        # If the latest turn in transcript.jsonl is already an assistant step, we are
-        # mid-turn (following up on a tool call), NOT starting a new user prompt.
-        if turns and turns[-1].get("role") == "assistant":
+    has_transcript_file = bool(transcript_path and Path(transcript_path).is_file())
+    last_user_step_idx = -1
+    tail_prompt = ""
+
+    if has_transcript_file:
+        # In Antigravity, PreInvocation fires before EVERY planner step in a tool loop,
+        # and stdin `lastUserInput` stays populated throughout all mid-turn steps.
+        # Fast O(1) tail inspection skips mid-turn planner steps in <1ms without full parse.
+        has_assistant_after_user, last_user_step_idx, tail_prompt = inspect_antigravity_turn_state(
+            transcript_path
+        )
+        if has_assistant_after_user:
             print_empty()
             return
-        prompt = str(parsed.get("last_user_input") or "") or read_last_user_from_antigravity_transcript(transcript_path)
-        from_transcript = True
 
+    prompt = extract_antigravity_prompt(input_data) or tail_prompt
     if not prompt or is_noise_prompt(prompt):
         print_empty()
         return
 
-    if from_transcript and _already_processed_turn(conversation_id, prompt):
-        print_empty()
-        return
+    # Dedup repeated PreInvocation triggers within the same user turn step while
+    # allowing identical user text in a subsequent turn (new step_index) to run.
+    if has_transcript_file:
+        dedup_key = f"{last_user_step_idx}:{prompt}"
+        if _already_processed_turn(conversation_id, dedup_key):
+            print_empty()
+            return
+    elif "lastUserInput" in input_data or "last_user_input" in input_data:
+        if _already_processed_turn(conversation_id, prompt):
+            print_empty()
+            return
 
+    workspace_roots = extract_antigravity_workspaces(input_data, prompt=prompt)
     payload = {
         "conversation_id": conversation_id,
         "prompt": prompt,
-        "workspace_roots": [str(p) for p in workspace_roots if p],
+        "workspace_roots": workspace_roots,
         "source_platform": "antigravity",
     }
 

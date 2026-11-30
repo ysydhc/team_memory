@@ -94,10 +94,12 @@ def _resolve_project_with_meta(
         _aliases,
         _prompt_matches_keyword,
         get_effective_shorthand_aliases,
+        match_file_to_candidate_root,
         normalize_project_name,
     )
 
     valid_root_projects: list[tuple[str, str]] = []
+    root_to_proj: dict[str, str] = {}
     for r in workspace_roots or []:
         if not r or not str(r).strip():
             continue
@@ -105,20 +107,15 @@ def _resolve_project_with_meta(
         proj = _resolve_single_root(norm_r, config)
         if proj:
             valid_root_projects.append((norm_r, proj))
+            root_to_proj[norm_r] = proj
 
-    # 1. Explicit target_files match
-    if target_files:
+    # 1. Explicit target_files match (using verified worktree & directory-only matcher)
+    if target_files and valid_root_projects:
+        candidate_roots_only = [r for r, _ in valid_root_projects]
         for tf in target_files:
-            if not tf or not str(tf).strip():
-                continue
-            tf_str = str(tf).strip()
-            for r, proj in valid_root_projects:
-                if tf_str == r or tf_str.startswith(r + "/"):
-                    return (proj, True)
-            for r, proj in valid_root_projects:
-                basename = Path(r).name
-                if basename and f"/{basename}/" in tf_str:
-                    return (proj, True)
+            matched_r = match_file_to_candidate_root(str(tf or ""), candidate_roots_only)
+            if matched_r and matched_r in root_to_proj:
+                return (root_to_proj[matched_r], True)
 
     # 2. Explicit prompt match (path or project/alias keyword)
     prompt_lower = (prompt or "").strip().lower()
@@ -741,6 +738,17 @@ async def process_after_response(
 
     raw_files = input_data.get("target_files")
     target_files = [str(f) for f in raw_files if f] if isinstance(raw_files, list) else None
+    if not target_files:
+        inferred_files: list[str] = []
+        raw_recent = input_data.get("recent_tools")
+        if isinstance(raw_recent, list):
+            for rt in reversed(raw_recent[-15:]):
+                if isinstance(rt, dict):
+                    for tf in rt.get("target_files") or []:
+                        if tf and str(tf) not in inferred_files:
+                            inferred_files.append(str(tf))
+        if inferred_files:
+            target_files = inferred_files
     user_prompt = input_data.get("user_prompt")
     prompt_hint = str(user_prompt) if isinstance(user_prompt, str) else ""
 

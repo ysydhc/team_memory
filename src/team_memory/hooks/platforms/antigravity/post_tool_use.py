@@ -27,6 +27,10 @@ from team_memory.hooks.core.transcript import (
     parse_antigravity_transcript,
     resolve_antigravity_transcript_path,
 )
+from team_memory.hooks.platforms.antigravity import (
+    extract_antigravity_prompt,
+    extract_antigravity_workspaces,
+)
 
 _OBSERVED_CODING_TOOLS = {
     "run_command",
@@ -79,7 +83,8 @@ def main() -> None:
         tool_args = {}
 
     conversation_id = input_data.get("conversationId") or input_data.get("conversation_id") or ""
-    workspace_roots = input_data.get("workspacePaths") or input_data.get("workspace_roots") or []
+    prompt_hint = extract_antigravity_prompt(input_data)
+    workspace_roots = extract_antigravity_workspaces(input_data, prompt=prompt_hint)
     error_text = str(input_data.get("error") or "")
 
     # Detect memory_get L2 expansions (0-token strong signal)
@@ -89,7 +94,7 @@ def main() -> None:
             "tool_observation",
             {
                 "conversation_id": conversation_id,
-                "workspace_roots": workspace_roots if isinstance(workspace_roots, list) else [],
+                "workspace_roots": workspace_roots,
                 "step_index": input_data.get("stepIdx", 0),
                 "tool_name": "memory_get",
                 "experience_id": get_eid,
@@ -139,11 +144,16 @@ def main() -> None:
         elif exit_code is None and cmd:
             exit_code = 0
 
+        prioritized_roots = extract_antigravity_workspaces(
+            input_data,
+            prompt=prompt_hint,
+            target_files=target_files,
+        )
         post_hook_fire_and_forget(
             "tool_observation",
             {
                 "conversation_id": conversation_id,
-                "workspace_roots": workspace_roots if isinstance(workspace_roots, list) else [],
+                "workspace_roots": prioritized_roots,
                 "step_index": input_data.get("stepIdx", 0),
                 "tool_name": tool_name,
                 "command_summary": cmd[:300],

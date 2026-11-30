@@ -19,16 +19,18 @@ import json
 from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_antigravity_system_message, print_empty
 from team_memory.hooks.core.stdin import parse_stdin_json
+from team_memory.hooks.core.transcript import (
+    read_last_user_from_antigravity_transcript,
+    resolve_antigravity_transcript_path,
+)
+from team_memory.hooks.platforms.antigravity import (
+    extract_antigravity_prompt,
+    extract_antigravity_workspaces,
+)
 
 
-def _extract_workspaces(input_data: dict) -> list[str]:
-    ws = input_data.get("workspacePaths") or input_data.get("workspace_roots") or []
-    if isinstance(ws, str):
-        ws = [ws]
-    single = input_data.get("workspace") or input_data.get("cwd")
-    if single and single not in ws:
-        ws = [single, *ws]
-    return [str(p) for p in ws if p]
+def _extract_workspaces(input_data: dict, prompt: str = "") -> list[str]:
+    return extract_antigravity_workspaces(input_data, prompt=prompt)
 
 
 def main() -> None:
@@ -37,8 +39,17 @@ def main() -> None:
         print_empty()
         return
 
-    workspace_roots = _extract_workspaces(input_data)
     conversation_id = input_data.get("conversationId") or input_data.get("conversation_id") or ""
+    prompt = extract_antigravity_prompt(input_data)
+    if not prompt:
+        transcript_path = resolve_antigravity_transcript_path(
+            input_data.get("transcriptPath") or input_data.get("transcript_path") or "",
+            conversation_id,
+        )
+        if transcript_path:
+            prompt = read_last_user_from_antigravity_transcript(transcript_path)
+
+    workspace_roots = _extract_workspaces(input_data, prompt=prompt)
     if not workspace_roots:
         print_empty()
         return
@@ -48,6 +59,8 @@ def main() -> None:
         "conversation_id": conversation_id,
         "source_platform": "antigravity",
     }
+    if prompt:
+        payload["prompt"] = prompt
 
     try:
         resp = post_hook("session_start", payload)
