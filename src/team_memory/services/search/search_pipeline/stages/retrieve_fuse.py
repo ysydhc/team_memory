@@ -242,13 +242,22 @@ class SearchRetrieveFuseMixin:
         )
         best_sim = max((float(r.get("similarity", 0.0)) for r in raw), default=0.0) if raw else 0.0
         is_default_proj = (request.project or "default") in ("default", "team_memory")
+        min_primary_fill = max(int(request.max_results or 5), 3)
         should_fallback = bool(request.fallback_projects) and (
-            not raw or is_default_proj or best_sim < 0.80
+            not raw or is_default_proj or len(raw) < min_primary_fill or best_sim < 0.80
         )
         if should_fallback:
+            from team_memory.project_resolver import canonicalize_project_name
+
+            req_proj_canon = canonicalize_project_name(request.project or "") or (request.project or "")
             seen_ids = {str(r.get("id")) for r in raw if r.get("id")}
-            for fb_proj in request.fallback_projects:
-                if fb_proj == request.project:
+            skip_wildcard = False
+            for fb_proj in request.fallback_projects or []:
+                is_sibling_fb = fb_proj not in ("*", "all")
+                if not is_sibling_fb and skip_wildcard:
+                    continue
+                fb_canon = canonicalize_project_name(fb_proj) if is_sibling_fb else fb_proj
+                if is_sibling_fb and fb_canon == req_proj_canon:
                     continue
                 fb_raw = await repo.search_by_vector(
                     query_embedding=query_embedding,
@@ -259,11 +268,25 @@ class SearchRetrieveFuseMixin:
                     current_user=request.current_user,
                     **prom_kw,
                 )
+                sim_discount = 0.96 if is_sibling_fb else 0.88
                 for r in fb_raw:
                     rid = str(r.get("id", ""))
                     if rid and rid not in seen_ids:
                         seen_ids.add(rid)
-                        raw.append(r)
+                        r_copy = dict(r)
+                        row_proj = str(r_copy.get("project") or "")
+                        row_proj_canon = canonicalize_project_name(row_proj) or row_proj
+                        if row_proj_canon not in ("", req_proj_canon, "default", "global"):
+                            r_copy["cross_project"] = True
+                            if is_sibling_fb:
+                                r_copy["sibling_project"] = True
+                            if not is_default_proj:
+                                r_copy["similarity"] = float(r_copy.get("similarity", 0.0)) * sim_discount
+                        raw.append(r_copy)
+                if is_sibling_fb and not is_default_proj and len(raw) >= min_primary_fill:
+                    top_sim = max((float(x.get("similarity", 0.0)) for x in raw), default=0.0)
+                    if top_sim >= 0.72:
+                        skip_wildcard = True
             raw.sort(key=lambda x: float(x.get("similarity", 0.0)), reverse=True)
             raw = raw[:limit]
         items = []
@@ -277,6 +300,73 @@ class SearchRetrieveFuseMixin:
                 )
             )
         return items
+
+    async def _fts_query_with_fallback(
+        self,
+        target_repo: Any,
+        query_text: str,
+        limit: int,
+        request: SearchRequest,
+        prom_kw: dict[str, Any],
+        is_default_proj: bool,
+    ) -> list[dict[str, Any]]:
+        """Run primary FTS query and backfill from sibling/wildcard fallback_projects when sparse."""
+        raw = await target_repo.search_by_fts(
+            query_text=query_text,
+            max_results=limit,
+            tags=request.tags,
+            project=request.project,
+            current_user=request.current_user,
+            **prom_kw,
+        )
+        min_primary_fill = max(int(request.max_results or 5), 3)
+        best_fts = max((float(r.get("fts_rank", 0.0)) for r in raw), default=0.0) if raw else 0.0
+        should_fallback = bool(request.fallback_projects) and (
+            not raw or is_default_proj or len(raw) < min_primary_fill or best_fts < 0.35
+        )
+        if should_fallback:
+            from team_memory.project_resolver import canonicalize_project_name
+
+            req_proj_canon = canonicalize_project_name(request.project or "") or (request.project or "")
+            seen_ids = {str(r.get("id")) for r in raw if r.get("id")}
+            skip_wildcard = False
+            for fb_proj in request.fallback_projects or []:
+                is_sibling_fb = fb_proj not in ("*", "all")
+                if not is_sibling_fb and skip_wildcard:
+                    continue
+                fb_canon = canonicalize_project_name(fb_proj) if is_sibling_fb else fb_proj
+                if is_sibling_fb and fb_canon == req_proj_canon:
+                    continue
+                fb_raw = await target_repo.search_by_fts(
+                    query_text=query_text,
+                    max_results=limit,
+                    tags=request.tags,
+                    project=fb_proj,
+                    current_user=request.current_user,
+                    **prom_kw,
+                )
+                rank_discount = 0.95 if is_sibling_fb else 0.85
+                for r in fb_raw:
+                    rid = str(r.get("id", ""))
+                    if rid and rid not in seen_ids:
+                        seen_ids.add(rid)
+                        r_copy = dict(r)
+                        row_proj = str(r_copy.get("project") or "")
+                        row_proj_canon = canonicalize_project_name(row_proj) or row_proj
+                        if row_proj_canon not in ("", req_proj_canon, "default", "global"):
+                            r_copy["cross_project"] = True
+                            if is_sibling_fb:
+                                r_copy["sibling_project"] = True
+                            if not is_default_proj:
+                                r_copy["fts_rank"] = float(r_copy.get("fts_rank", 0.0)) * rank_discount
+                        raw.append(r_copy)
+                if is_sibling_fb and not is_default_proj and len(raw) >= min_primary_fill:
+                    top_fts = max((float(x.get("fts_rank", 0.0)) for x in raw), default=0.0)
+                    if top_fts >= 0.15:
+                        skip_wildcard = True
+            raw.sort(key=lambda x: float(x.get("fts_rank", 0.0)), reverse=True)
+            raw = raw[:limit]
+        return raw
 
     async def _fts_search(
         self,
@@ -301,63 +391,13 @@ class SearchRetrieveFuseMixin:
         if self._db_url:
             async with get_session_fn(self._db_url) as session2:
                 repo_fts = exp_repo_cls(session2)
-                raw = await repo_fts.search_by_fts(
-                    query_text=query_text,
-                    max_results=limit,
-                    tags=request.tags,
-                    project=request.project,
-                    current_user=request.current_user,
-                    **prom_kw,
+                raw = await self._fts_query_with_fallback(
+                    repo_fts, query_text, limit, request, prom_kw, is_default_proj
                 )
-                if request.fallback_projects and (not raw or is_default_proj):
-                    seen_ids = {str(r.get("id")) for r in raw if r.get("id")}
-                    for fb_proj in request.fallback_projects:
-                        if fb_proj == request.project:
-                            continue
-                        fb_raw = await repo_fts.search_by_fts(
-                            query_text=query_text,
-                            max_results=limit,
-                            tags=request.tags,
-                            project=fb_proj,
-                            current_user=request.current_user,
-                            **prom_kw,
-                        )
-                        for r in fb_raw:
-                            rid = str(r.get("id", ""))
-                            if rid and rid not in seen_ids:
-                                seen_ids.add(rid)
-                                raw.append(r)
-                    raw.sort(key=lambda x: float(x.get("fts_rank", 0.0)), reverse=True)
-                    raw = raw[:limit]
         else:
-            raw = await repo.search_by_fts(
-                query_text=query_text,
-                max_results=limit,
-                tags=request.tags,
-                project=request.project,
-                current_user=request.current_user,
-                **prom_kw,
+            raw = await self._fts_query_with_fallback(
+                repo, query_text, limit, request, prom_kw, is_default_proj
             )
-            if request.fallback_projects and (not raw or is_default_proj):
-                seen_ids = {str(r.get("id")) for r in raw if r.get("id")}
-                for fb_proj in request.fallback_projects:
-                    if fb_proj == request.project:
-                        continue
-                    fb_raw = await repo.search_by_fts(
-                        query_text=query_text,
-                        max_results=limit,
-                        tags=request.tags,
-                        project=fb_proj,
-                        current_user=request.current_user,
-                        **prom_kw,
-                    )
-                    for r in fb_raw:
-                        rid = str(r.get("id", ""))
-                        if rid and rid not in seen_ids:
-                            seen_ids.add(rid)
-                            raw.append(r)
-                raw.sort(key=lambda x: float(x.get("fts_rank", 0.0)), reverse=True)
-                raw = raw[:limit]
         items = []
         for r in raw:
             items.append(

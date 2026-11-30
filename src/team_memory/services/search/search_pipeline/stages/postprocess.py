@@ -150,6 +150,11 @@ class SearchPostprocessMixin:
             to_store: SearchPipelineResult | dict[str, Any] = (
                 asdict(pipeline_result) if self._cache._backend == "redis" else pipeline_result
             )
+            cache_sig = (
+                f"{self._reranker_signature}|fb:{','.join(request.fallback_projects)}"
+                if request.fallback_projects
+                else self._reranker_signature
+            )
             await self._cache.put(
                 request.query,
                 request.tags,
@@ -157,7 +162,7 @@ class SearchPostprocessMixin:
                 project=request.project,
                 current_user=request.current_user,
                 include_archives=request.include_archives,
-                reranker_signature=self._reranker_signature,
+                reranker_signature=cache_sig,
             )
             io_logger.log_internal(
                 "cache_store",

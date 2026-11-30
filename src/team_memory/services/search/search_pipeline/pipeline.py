@@ -97,6 +97,11 @@ class SearchPipeline(
 
         # Stage 1: Cache check
         stage_begin = time.monotonic()
+        cache_sig = (
+            f"{self._reranker_signature}|fb:{','.join(request.fallback_projects)}"
+            if request.fallback_projects
+            else self._reranker_signature
+        )
         if self._cache.enabled:
             cached = await self._cache.get(
                 request.query,
@@ -104,7 +109,7 @@ class SearchPipeline(
                 project=request.project,
                 current_user=request.current_user,
                 include_archives=request.include_archives,
-                reranker_signature=self._reranker_signature,
+                reranker_signature=cache_sig,
             )
             if cached is not None:
                 hit = coerce_cached_search_pipeline_result(cached)
@@ -216,7 +221,7 @@ class SearchPipeline(
                 qe_triggered = 1
                 expanded_query = (request.query.strip() + " " + expanded.strip()).strip()[:2000]
                 fb_embedding = None
-                if self._search_config.mode != "fts":
+                if self._search_config.mode != "fts" and not degraded:
                     try:
                         fb_embedding = await self._cache.get_or_compute_embedding(
                             expanded_query,
