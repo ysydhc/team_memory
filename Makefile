@@ -120,9 +120,8 @@ web-dev:        ## 启动 Web v2 前端 Vite 开发服务器（代理 /api 到 :
 
 web-restart:    ## 后台非阻塞重启 Web 管理界面（供 watchdog 自动自愈调用）
 	@$(MAKE) -s release-9111 || true
-	@set -a && [ -f .env ] && source .env || true && set +a; \
-	nohup $(PYTHON_BIN) -m team_memory.web.app >/tmp/tm-web.log 2>&1 & \
-	echo "  ✔ TM Web restarted in background (PID $$!)"
+	@set -a && [ -f .env ] && . ./.env || true && set +a; \
+	$(PYTHON_BIN) -c "import subprocess, sys; log = open('/tmp/tm-web.log', 'ab'); p = subprocess.Popen([sys.executable, '-m', 'team_memory.web.app'], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True); print(f'  ✔ TM Web restarted in background (PID {p.pid})')"
 
 mcp:            ## 启动 MCP（需仓库根 .env；经 scripts/run_mcp_with_dotenv.sh）
 	bash scripts/run_mcp_with_dotenv.sh

@@ -233,6 +233,58 @@ async def _save_from_content(
     }
 
 
+async def _process_piggybacked_feedback(
+    *,
+    service: object,
+    user: str,
+    helpful_ids: list[str] | None,
+    outdated_ids: list[str] | None,
+) -> dict[str, int]:
+    """Record explicit agent feedback piggybacked on a memory_save call."""
+    counts = {"helpful": 0, "outdated": 0}
+    if helpful_ids:
+        for hid in helpful_ids:
+            clean = str(hid).strip()
+            if not clean:
+                continue
+            try:
+                await service.feedback(
+                    experience_id=clean,
+                    rating=5,
+                    feedback_by=user,
+                    comment="piggybacked helpful feedback via memory_save",
+                    source="explicit_agent",
+                )
+                counts["helpful"] += 1
+            except Exception as e:
+                logger.warning(
+                    "op_save: failed to record piggybacked helpful feedback for %s: %s",
+                    clean,
+                    e,
+                )
+    if outdated_ids:
+        for oid in outdated_ids:
+            clean = str(oid).strip()
+            if not clean:
+                continue
+            try:
+                await service.feedback(
+                    experience_id=clean,
+                    rating=1,
+                    feedback_by=user,
+                    comment="piggybacked outdated feedback via memory_save",
+                    source="explicit_agent",
+                )
+                counts["outdated"] += 1
+            except Exception as e:
+                logger.warning(
+                    "op_save: failed to record piggybacked outdated feedback for %s: %s",
+                    clean,
+                    e,
+                )
+    return counts
+
+
 async def op_save(
     user: str,
     *,
@@ -252,6 +304,8 @@ async def op_save(
     resolve_mutations: bool = False,
     epistemic_tier: str | None = None,
     evidence: str | None = None,
+    helpful_experience_ids: list[str] | None = None,
+    outdated_experience_ids: list[str] | None = None,
 ) -> dict:
     """Unified write: route to direct save or LLM parse based on input."""
     resolved_project = _resolve_project(project)
@@ -296,7 +350,7 @@ async def op_save(
     )
 
     if not has_direct and content and content.strip():
-        return await _save_from_content(
+        content_res = await _save_from_content(
             content=content,
             tags=tags,
             user=user,
@@ -311,6 +365,17 @@ async def op_save(
             epistemic_tier=epistemic_tier,
             evidence=evidence,
         )
+        if not content_res.get("error") and (helpful_experience_ids or outdated_experience_ids):
+            fb_counts = await _process_piggybacked_feedback(
+                service=service,
+                user=user,
+                helpful_ids=helpful_experience_ids,
+                outdated_ids=outdated_experience_ids,
+            )
+            if fb_counts["helpful"] > 0 or fb_counts["outdated"] > 0:
+                if isinstance(content_res.get("data"), dict):
+                    content_res["data"]["piggybacked_feedback"] = fb_counts
+        return content_res
 
     if not has_direct:
         return {
@@ -382,6 +447,16 @@ async def op_save(
         data_out["superseded_id"] = result["superseded_id"]
     if result.get("target_id"):
         data_out["target_id"] = result["target_id"]
+
+    if helpful_experience_ids or outdated_experience_ids:
+        fb_counts = await _process_piggybacked_feedback(
+            service=service,
+            user=user,
+            helpful_ids=helpful_experience_ids,
+            outdated_ids=outdated_experience_ids,
+        )
+        if fb_counts["helpful"] > 0 or fb_counts["outdated"] > 0:
+            data_out["piggybacked_feedback"] = fb_counts
 
     return {
         "message": "Knowledge saved successfully.",
@@ -469,6 +544,28 @@ async def op_draft_publish(
         return {
             "error": True,
             "message": f"Can only publish drafts, got status='{exp.get('status')}'",
+            "code": "validation_error",
+        }
+
+    # Guard against publishing empty or placeholder ghost cards
+    import re as _re
+
+    exp_title = str(exp.get("title") or "").strip()
+    exp_problem = str(refined_content or exp.get("problem") or exp.get("description") or "").strip()
+    exp_solution = str(exp.get("solution") or "").strip()
+    effective_body = exp_solution or exp_problem
+    is_placeholder_title = bool(_re.match(r"^(Draft [0-9a-fA-F]{6,}|Session [0-9a-zA-Z_-]+ draft)$", exp_title))
+    if not exp_title or is_placeholder_title:
+        return {
+            "error": True,
+            "message": f"Cannot publish draft {draft_id} with empty or placeholder title: {exp_title!r}",
+            "code": "validation_error",
+        }
+    has_content_fields = any(k in exp for k in ("problem", "description", "solution"))
+    if has_content_fields and not effective_body:
+        return {
+            "error": True,
+            "message": f"Cannot publish draft {draft_id} with empty content",
             "code": "validation_error",
         }
 

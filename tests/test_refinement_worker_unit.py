@@ -463,6 +463,7 @@ class TestRefineOne:
         buf = AsyncMock()
         sink = AsyncMock()
         sink.draft_save = AsyncMock(return_value={"id": "exp-1"})
+        sink.update_experience = AsyncMock(return_value={})
         sink.draft_publish = AsyncMock(return_value={"error": True, "message": "publish failed"})
 
         worker = RefinementWorker(cfg, buf, sink)

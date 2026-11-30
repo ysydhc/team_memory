@@ -100,6 +100,8 @@ class RemoteTMClient:
         experience_type: str | None = None,
         project: str | None = None,
         group_key: str | None = None,
+        helpful_experience_ids: list[str] | None = None,
+        outdated_experience_ids: list[str] | None = None,
     ) -> dict:
         body: dict[str, Any] = {"scope": scope}
         if title is not None:
@@ -118,6 +120,10 @@ class RemoteTMClient:
             body["project"] = project
         if group_key is not None:
             body["group_key"] = group_key
+        if helpful_experience_ids is not None:
+            body["helpful_experience_ids"] = helpful_experience_ids
+        if outdated_experience_ids is not None:
+            body["outdated_experience_ids"] = outdated_experience_ids
         return await self._post("/api/v1/mcp/save", body)
 
     async def op_recall(

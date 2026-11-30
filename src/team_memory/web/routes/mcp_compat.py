@@ -55,6 +55,8 @@ class McpSaveRequest(BaseModel):
     experience_type: str | None = None
     project: str | None = None
     group_key: str | None = None
+    helpful_experience_ids: list[str] | None = None
+    outdated_experience_ids: list[str] | None = None
 
 
 class McpSubmitResponseRequest(BaseModel):
@@ -131,6 +133,8 @@ async def mcp_save(
             experience_type=body.experience_type,
             project=body.project,
             group_key=body.group_key,
+            helpful_experience_ids=body.helpful_experience_ids,
+            outdated_experience_ids=body.outdated_experience_ids,
         )
         return _json_response(result, user=uid, tool_name="save")
     except HTTPException:

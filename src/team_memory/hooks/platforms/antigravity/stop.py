@@ -79,6 +79,7 @@ def main() -> None:
         "recent_tools": recent_tools,
         "source_platform": "antigravity",
         "termination_reason": input_data.get("terminationReason", ""),
+        "fully_idle": bool(input_data.get("fullyIdle") or input_data.get("fully_idle")),
     }
 
     try:

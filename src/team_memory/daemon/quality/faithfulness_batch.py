@@ -354,7 +354,9 @@ async def run_batch(
                         was_used=was_used,
                         judgment_source="attribution",
                     )
-                    if was_used and score >= 0.7:
+                    # P0-2: Decoupled was_used from whole-response score >= 0.7.
+                    # Localized adoption in adopted_ids triggers positive feedback with tiered weight.
+                    if was_used and (adopted_ids or score >= 0.5):
                         try:
                             pos_res = await record_implicit_positive_feedback(
                                 db_url=async_dsn,
