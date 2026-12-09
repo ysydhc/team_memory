@@ -464,6 +464,22 @@ async def op_save(
     }
 
 
+_DRAFT_PLACEHOLDER_RE_PATTERN = r"^(Draft [0-9a-fA-F]{6,}|Session [0-9a-zA-Z_-]+ draft)$"
+
+
+def _validate_draft_payload(title: str, body: str, *, require_body: bool = True) -> str | None:
+    """Return validation error message if draft title/body is empty or placeholder."""
+    import re as _re
+
+    t = str(title or "").strip()
+    b = str(body or "").strip()
+    if not t or _re.match(_DRAFT_PLACEHOLDER_RE_PATTERN, t):
+        return f"empty or placeholder title: {t!r}"
+    if require_body and not b:
+        return "empty content"
+    return None
+
+
 async def op_draft_save(
     user: str,
     *,
@@ -478,6 +494,13 @@ async def op_draft_save(
     skip_dedup: bool = False,
 ) -> dict:
     """Pipeline write: save draft. Forces source='pipeline', exp_status='draft'."""
+    err = _validate_draft_payload(title, content, require_body=True)
+    if err:
+        return {
+            "error": True,
+            "message": f"Refusing to save hollow draft ({err})",
+            "code": "validation_error",
+        }
     resolved_project = _resolve_project(project)
 
     async with get_session(db_url) as session:

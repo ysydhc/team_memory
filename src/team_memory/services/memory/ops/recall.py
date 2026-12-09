@@ -621,6 +621,17 @@ async def _maybe_write_search_log(
     if returned_tokens is not None:
         extra_kwargs["returned_tokens"] = returned_tokens
 
+    if query:
+        try:
+            from team_memory.daemon.refinement.query_noise import classify_noise_rule
+
+            verdict = classify_noise_rule(query)
+            if verdict is not None:
+                extra_kwargs["is_noise"] = True
+                extra_kwargs["noise_reason"] = verdict.value
+        except Exception:
+            pass
+
     effective_project = _infer_recall_project(None, project, query_text=query)
     if results and effective_project in ("default", "team_memory"):
         top_r = results[0] if isinstance(results[0], dict) else {}

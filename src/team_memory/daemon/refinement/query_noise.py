@@ -61,6 +61,9 @@ _SYSTEM_PROMPT_PREFIXES = (
     "you can only call memory and skill management",
     "protected skills (do not edit these):",
     "nothing to save",
+    "[工作区锁定:",
+    "============================= test session starts",
+    "sdk-fast-check failed on ",
 )
 
 # Synthetic test-harness commands seen polluting the logs:
@@ -112,9 +115,11 @@ def classify_noise_rule(prompt: str) -> NoiseReason | None:
     if len(stripped) <= _SHORT_QUERY_MAX and _TRIVIAL_PATTERNS.match(stripped):
         return NoiseReason.RULE
 
-    # NOTE: we deliberately do NOT flag "short query without identifier" here.
-    # Short Chinese questions like "之前怎么解决的" are genuine retrieval intent;
-    # dropping them would be a false positive. Such ambiguous cases go to the
-    # LLM gate, and the stats layer keeps a char_length fallback only for
-    # legacy rows that never passed through this gate.
+    # 5. Long raw prompts / CLI build-test logs (>300 chars with log/prompt markers, or >500 chars).
+    if len(stripped) > 500 or (
+        len(stripped) > 300
+        and any(m in stripped for m in ("\n", "工作目录:", "Traceback", "sdk-fast-check", "test session starts"))
+    ):
+        return NoiseReason.RULE
+
     return None

@@ -92,13 +92,20 @@ def _should_prune_from_response_buffer(response_text: str, tool_obs: list[dict] 
     return False
 
 
+_MAX_IMPLICIT_RULE_PER_SEARCH = 2
+
+
 async def _record_direct_rule_feedback(
     app: Any,
     search_log_id: str,
     result_ids: list[dict[str, Any]],
     matched_exp_ids: list[str],
+    faithfulness_score: float = 1.0,
 ) -> None:
     """Record direct implicit positive feedback when a strong rule match is detected."""
+    if not matched_exp_ids:
+        return
+    matched_exp_ids = matched_exp_ids[:_MAX_IMPLICIT_RULE_PER_SEARCH]
     try:
         from team_memory.config import load_settings
         from team_memory.services.analysis.implicit_feedback import record_implicit_positive_feedback
@@ -117,10 +124,10 @@ async def _record_direct_rule_feedback(
         await record_implicit_positive_feedback(
             db_url=async_dsn,
             result_ids=result_ids,
-            faithfulness_score=1.0,
+            faithfulness_score=faithfulness_score,
             was_used=True,
             adopted_ids=matched_exp_ids,
-            relevance_score=1.0,
+            relevance_score=faithfulness_score,
             search_log_id=str(search_log_id),
             source="implicit_rule",
             weight=0.5,
@@ -204,16 +211,19 @@ async def run_session_aggregate_attribution(app: Any, conversation_id: str) -> d
             attributed_count += 1
             if is_strong:
                 strong_count += 1
+                strong_ids = getattr(adoption_res, "strong_matched_ids", None) or matched_exp_ids
+                strong_score = getattr(adoption_res, "strong_score", 1.0)
                 await _record_direct_rule_feedback(
                     app,
                     s_log_id,
                     r_ids,
-                    matched_exp_ids,
+                    strong_ids,
+                    faithfulness_score=strong_score,
                 )
                 logger.info(
                     "[P1-1] Session aggregate attribution: strong rule match for log %s (exp=%s)",
                     s_log_id[:8],
-                    matched_exp_ids,
+                    strong_ids,
                 )
             else:
                 logger.info(
@@ -316,7 +326,8 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                             app,
                             str(recent_log["id"]),
                             recent_log.get("result_ids") or [],
-                            matched_exp_ids,
+                            getattr(adoption_res, "strong_matched_ids", None) or matched_exp_ids,
+                            faithfulness_score=getattr(adoption_res, "strong_score", 1.0),
                         )
 
             should_prune = _should_prune_from_response_buffer(response_text, tool_obs)
@@ -391,7 +402,8 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                                 app,
                                 str(mcp_log["id"]),
                                 mcp_log.get("result_ids") or [],
-                                mcp_matched_ids,
+                                getattr(mcp_adoption_res, "strong_matched_ids", None) or mcp_matched_ids,
+                                faithfulness_score=getattr(mcp_adoption_res, "strong_score", 1.0),
                             )
                     if mcp_is_strong:
                         logger.info(
@@ -440,7 +452,8 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                                 app,
                                 str(mcp["search_log_id"]),
                                 mcp.get("result_ids", []) or [],
-                                post_matched_ids,
+                                getattr(post_adoption_res, "strong_matched_ids", None) or post_matched_ids,
+                                faithfulness_score=getattr(post_adoption_res, "strong_score", 1.0),
                             )
                     if post_is_strong:
                         logger.info(
