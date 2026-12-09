@@ -309,3 +309,31 @@ class TestServiceWatchdog:
             result = await wd.check_service(svc)
         assert result is False
         assert svc.consecutive_failures == 1
+
+    @pytest.mark.asyncio
+    async def test_run_once_persists_state_and_closes_client(self, tmp_path):
+        from team_memory.monitoring.config import MonitoringConfig
+        from team_memory.monitoring.watchdog import ServiceWatchdog
+
+        state_file = tmp_path / "watchdog-state.json"
+        cfg = MonitoringConfig(watchdog_max_failures=3, restart_allowed=False)
+        wd1 = ServiceWatchdog(config=cfg, state_file=str(state_file))
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=Exception("down"))
+        mock_client.aclose = AsyncMock()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            res1 = await wd1.run_once()
+        assert res1 == {"web": False, "daemon": False}
+        assert state_file.exists()
+        assert mock_client.aclose.await_count == 1
+
+        # Second run_once loads consecutive_failures=1 and increments to 2
+        wd2 = ServiceWatchdog(config=cfg, state_file=str(state_file))
+        mock_client2 = AsyncMock()
+        mock_client2.get = AsyncMock(side_effect=Exception("still down"))
+        mock_client2.aclose = AsyncMock()
+        with patch("httpx.AsyncClient", return_value=mock_client2):
+            await wd2.run_once()
+        assert wd2._services["web"].consecutive_failures == 2
+        assert wd2._services["daemon"].consecutive_failures == 2

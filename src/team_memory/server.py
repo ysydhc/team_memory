@@ -16,27 +16,62 @@ import functools
 import json
 import logging
 import os
+import sys
+import threading
+import time
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastmcp import FastMCP
 
 from team_memory import io_logger
-from team_memory.bootstrap import bootstrap
-from team_memory.bootstrap import get_context as _app_context
 from team_memory.config.mcp import MCPConfig
-from team_memory.services.memory import memory_operations
 from team_memory.utils.prompt_guard import guard_recall_payload
 
 if TYPE_CHECKING:
     from team_memory.remote_client import RemoteTMClient
 
-try:
-    from team_memory.services.context_trimmer import estimate_tokens
-except ImportError:
+memory_operations: Any = None
+_estimate_tokens_impl: Any = None
+_last_activity_at: float = time.monotonic()
+_local_mode_lazy: bool = False
 
-    def estimate_tokens(text: str) -> int:
-        return len(text) // 4
+
+def _app_context() -> Any:
+    """Lazy AppContext accessor — defers heavy bootstrap until first local tool call."""
+    from team_memory.bootstrap import get_context
+
+    try:
+        return get_context()
+    except RuntimeError:
+        if _local_mode_lazy:
+            from team_memory.bootstrap import bootstrap
+
+            return bootstrap(enable_background=False)
+        raise
+
+
+def _get_memory_operations() -> Any:
+    """Lazy accessor for ``memory_operations`` (avoids eager ORM/tokenizer import)."""
+    global memory_operations
+    if memory_operations is None:
+        from team_memory.services.memory import memory_operations as _ops
+
+        memory_operations = _ops
+    return memory_operations
+
+
+def estimate_tokens(text: str) -> int:
+    """Lazy wrapper around ``context_trimmer.estimate_tokens``."""
+    global _estimate_tokens_impl
+    if _estimate_tokens_impl is None:
+        try:
+            from team_memory.services.context_trimmer import estimate_tokens as _impl
+
+            _estimate_tokens_impl = _impl
+        except ImportError:
+            _estimate_tokens_impl = lambda t: len(t) // 4  # noqa: E731
+    return _estimate_tokens_impl(text)
 
 
 logger = logging.getLogger("team_memory")
@@ -81,10 +116,12 @@ def _init_mode() -> None:
 
 
 def track_usage(func):
-    """Decorator to log MCP tool usage via io_logger."""
+    """Decorator to log MCP tool usage via io_logger and refresh idle timer."""
 
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
+        global _last_activity_at
+        _last_activity_at = time.monotonic()
         tool_name = func.__name__
 
         try:
@@ -400,7 +437,7 @@ async def memory_save(
             save_extra["epistemic_tier"] = epistemic_tier
         if evidence is not None:
             save_extra["evidence"] = evidence
-        result = await memory_operations.op_save(
+        result = await _get_memory_operations().op_save(
             user,
             service=ctx.service,
             settings=ctx.settings,
@@ -481,7 +518,7 @@ async def memory_recall(
     else:
         ctx = _app_context()
         truncate_settings = ctx.settings
-        result = await memory_operations.op_recall(
+        result = await _get_memory_operations().op_recall(
             user,
             search_orchestrator=ctx.search_orchestrator,
             db_url=ctx.db_url,
@@ -542,7 +579,7 @@ async def memory_context(
     else:
         ctx = _app_context()
         truncate_settings = ctx.settings
-        result = await memory_operations.op_context(
+        result = await _get_memory_operations().op_context(
             user,
             search_orchestrator=ctx.search_orchestrator,
             settings=ctx.settings,
@@ -574,7 +611,7 @@ async def memory_get_archive(archive_id: str, project: str | None = None) -> str
     """Return L2 JSON or 404-style error."""
     user = await _get_current_user()
     ctx = _app_context()
-    result = await memory_operations.op_get_archive(
+    result = await _get_memory_operations().op_get_archive(
         user,
         archive_service=ctx.archive_service,
         archive_id=archive_id,
@@ -616,7 +653,7 @@ async def memory_archive_upsert(
     """Upsert archive via ArchiveService (embedding + DB); JSON success or error."""
     user = await _get_current_user()
     ctx = _app_context()
-    result = await memory_operations.op_archive_upsert(
+    result = await _get_memory_operations().op_archive_upsert(
         user,
         archive_service=ctx.archive_service,
         settings=ctx.settings,
@@ -657,7 +694,7 @@ async def memory_feedback(
     """Submit feedback for an experience."""
     user = await _get_current_user()
     ctx = _app_context()
-    result = await memory_operations.op_feedback(
+    result = await _get_memory_operations().op_feedback(
         user,
         service=ctx.service,
         experience_id=experience_id,
@@ -688,7 +725,7 @@ async def memory_draft_save(
     """Pipeline write: save a draft memory with forced source='pipeline', exp_status='draft'."""
     user = await _get_current_user()
     ctx = _app_context()
-    result = await memory_operations.op_draft_save(
+    result = await _get_memory_operations().op_draft_save(
         user,
         service=ctx.service,
         db_url=ctx.db_url,
@@ -722,7 +759,7 @@ async def memory_draft_publish(
     """Pipeline write: promote a pipeline draft to published."""
     user = await _get_current_user()
     ctx = _app_context()
-    result = await memory_operations.op_draft_publish(
+    result = await _get_memory_operations().op_draft_publish(
         user,
         service=ctx.service,
         draft_id=draft_id,
@@ -774,7 +811,7 @@ async def memory_submit_response(
     else:
         ctx = _app_context()
         truncate_settings = ctx.settings
-        result = await memory_operations.op_submit_response(
+        result = await _get_memory_operations().op_submit_response(
             user,
             db_url=ctx.db_url,
             query=query,
@@ -798,13 +835,65 @@ async def memory_submit_response(
 # ============================================================
 
 
+def _should_exit_stdio(
+    initial_ppid: int,
+    *,
+    now: float,
+    last_activity: float,
+    idle_timeout_sec: float,
+    stdin_closed: bool,
+    current_ppid: int,
+) -> str | None:
+    """Return exit reason if stdio MCP process is orphaned, stdin-closed, or idle-expired."""
+    if stdin_closed:
+        return "stdin_closed"
+    if current_ppid == 1 or current_ppid != initial_ppid:
+        return f"parent_exited(initial={initial_ppid},current={current_ppid})"
+    if idle_timeout_sec > 0 and (now - last_activity) >= idle_timeout_sec:
+        return f"idle_timeout({idle_timeout_sec:.0f}s)"
+    return None
+
+
+def _start_stdio_lifecycle_guard() -> threading.Thread:
+    """Start daemon thread that exits cleanly on parent death, stdin EOF, or idle timeout."""
+    initial_ppid = os.getppid()
+    try:
+        idle_timeout_sec = float(os.environ.get("TM_MCP_IDLE_TIMEOUT_SEC", "14400"))
+    except ValueError:
+        idle_timeout_sec = 14400.0
+    try:
+        interval_sec = max(1.0, float(os.environ.get("TM_MCP_WATCHDOG_INTERVAL_SEC", "30")))
+    except ValueError:
+        interval_sec = 30.0
+
+    def _guard_loop() -> None:
+        while True:
+            time.sleep(interval_sec)
+            stdin_closed = sys.stdin is None or getattr(sys.stdin, "closed", False)
+            reason = _should_exit_stdio(
+                initial_ppid,
+                now=time.monotonic(),
+                last_activity=_last_activity_at,
+                idle_timeout_sec=idle_timeout_sec,
+                stdin_closed=stdin_closed,
+                current_ppid=os.getppid(),
+            )
+            if reason:
+                logger.info("TeamMemory MCP stdio exiting: %s", reason)
+                os._exit(0)
+
+    t = threading.Thread(target=_guard_loop, name="tm-mcp-lifecycle-guard", daemon=True)
+    t.start()
+    return t
+
+
 def main() -> None:
     """Run the Lite MCP server (stdio mode).
 
     Two operating modes, selected by environment variables:
 
     LOCAL mode (default):
-        Bootstraps a local AppContext, connects directly to PostgreSQL.
+        Lazily bootstraps a local AppContext on first tool call, connecting to PostgreSQL.
         Requires DB_URL, TEAM_MEMORY_API_KEY, and Ollama/embedding service.
 
     REMOTE mode (set TEAM_MEMORY_REMOTE_URL):
@@ -826,11 +915,12 @@ def main() -> None:
         api_key = os.environ.get("TEAM_MEMORY_API_KEY", "")
         setup_remote_ops(base_url=remote_url, api_key=api_key)
     else:
-        # Local mode: bootstrap AppContext with direct DB connection
-        bootstrap(enable_background=False)
+        global _local_mode_lazy
+        _local_mode_lazy = True
 
+    _start_stdio_lifecycle_guard()
     logger.info(
-        "TeamMemory MCP server started (mode=%s)",
+        "TeamMemory MCP server started (mode=%s, lazy_bootstrap=true)",
         "remote" if remote_url else "local",
     )
     mcp.run()

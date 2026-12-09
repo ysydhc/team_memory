@@ -284,6 +284,23 @@ def _maintain_drafts_db(
                 result["deleted"]["pending_ops"] = int(cur.rowcount or 0)
 
         if not dry_run:
+            # 5b. Expire zombie active sessions (>7d with 0 assistant replies)
+            if "sessions" in tables and "messages" in tables:
+                zombie_cutoff = (now - timedelta(days=7)).isoformat()
+                conn.execute(
+                    """
+                    UPDATE sessions
+                    SET status = 'skipped', updated_at = ?
+                    WHERE status = 'active'
+                      AND updated_at < ?
+                      AND NOT EXISTS (
+                          SELECT 1 FROM messages m
+                          WHERE m.session_id = sessions.id AND m.role = 'assistant'
+                      )
+                    """,
+                    (now.isoformat(), zombie_cutoff),
+                )
+
             conn.commit()
             # 7. WAL checkpoint (TRUNCATE)
             try:
@@ -414,6 +431,23 @@ def _maintain_capture_db(
                     continue
 
         if not dry_run:
+            # 5b. Expire zombie active sessions (>7d with 0 assistant replies)
+            if "sessions" in tables and "messages" in tables:
+                zombie_cutoff = (now - timedelta(days=7)).isoformat()
+                conn.execute(
+                    """
+                    UPDATE sessions
+                    SET status = 'skipped', updated_at = ?
+                    WHERE status = 'active'
+                      AND updated_at < ?
+                      AND NOT EXISTS (
+                          SELECT 1 FROM messages m
+                          WHERE m.session_id = sessions.id AND m.role = 'assistant'
+                      )
+                    """,
+                    (now.isoformat(), zombie_cutoff),
+                )
+
             conn.commit()
             do_vac, ratio = _should_vacuum(
                 conn,

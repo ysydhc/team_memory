@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 from team_memory.monitoring.alerting import AlertManager, AlertSeverity
 from team_memory.monitoring.config import MonitoringConfig, load_monitoring_config
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_WATCHDOG_STATE_FILE = "/tmp/tm-watchdog-state.json"
 
 
 @dataclass
@@ -32,6 +38,8 @@ class ServiceWatchdog:
     _services: dict[str, ServiceState] = field(default_factory=dict, repr=False)
     _running: bool = False
     _task: asyncio.Task | None = field(default=None, repr=False)
+    _http_client: Any = field(default=None, init=False, repr=False)
+    state_file: str | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if self.alert_manager is None:
@@ -49,39 +57,112 @@ class ServiceWatchdog:
             expected_status=self.config.daemon_expected_status,
         )
 
+    def _get_http_client(self, timeout: int) -> Any:
+        """Return a shared httpx.AsyncClient to avoid per-check SSL context leaks."""
+        if self._http_client is None:
+            import httpx
+
+            self._http_client = httpx.AsyncClient(timeout=timeout)
+        return self._http_client
+
+    async def aclose(self) -> None:
+        """Close the shared HTTP client if open."""
+        if self._http_client is not None:
+            try:
+                await self._http_client.aclose()
+            except Exception:
+                pass
+            self._http_client = None
+
+    def load_state(self) -> None:
+        """Restore service failure counters and alert cooldowns from disk."""
+        if not self.state_file:
+            return
+        path = Path(self.state_file)
+        if not path.exists():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.debug("Failed to load watchdog state from %s: %s", path, e)
+            return
+
+        for key, svc_data in data.get("services", {}).items():
+            svc = self._services.get(key)
+            if svc is not None and isinstance(svc_data, dict):
+                svc.consecutive_failures = int(svc_data.get("consecutive_failures", 0))
+                svc.last_check = float(svc_data.get("last_check", 0.0))
+                svc.last_ok = float(svc_data.get("last_ok", 0.0))
+                svc.is_up = bool(svc_data.get("is_up", True))
+
+        alerts = data.get("alerts", {})
+        if isinstance(alerts, dict) and self.alert_manager is not None:
+            times = alerts.get("last_alert_times", {})
+            counts = alerts.get("alert_counts", {})
+            if isinstance(times, dict):
+                self.alert_manager._last_alert_times = {str(k): float(v) for k, v in times.items()}
+            if isinstance(counts, dict):
+                self.alert_manager._alert_counts = {str(k): int(v) for k, v in counts.items()}
+
+    def save_state(self) -> None:
+        """Atomically persist service failure counters and alert cooldowns to disk."""
+        if not self.state_file:
+            return
+        path = Path(self.state_file)
+        payload = {
+            "services": {
+                key: {
+                    "consecutive_failures": svc.consecutive_failures,
+                    "last_check": svc.last_check,
+                    "last_ok": svc.last_ok,
+                    "is_up": svc.is_up,
+                }
+                for key, svc in self._services.items()
+            },
+            "alerts": {
+                "last_alert_times": dict(getattr(self.alert_manager, "_last_alert_times", {})),
+                "alert_counts": dict(getattr(self.alert_manager, "_alert_counts", {})),
+            },
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = path.with_suffix(".tmp")
+            tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+            os.replace(tmp_path, path)
+        except Exception as e:
+            logger.debug("Failed to save watchdog state to %s: %s", path, e)
+
     async def check_service(self, svc: ServiceState) -> bool:
         """Probe a single service. Returns True if healthy."""
-        import httpx
-
         try:
-            async with httpx.AsyncClient(timeout=svc.timeout) as client:
-                resp = await client.get(svc.url)
-                ok = resp.status_code == svc.expected_status
-                # Parse health JSON for degraded checks
-                degraded_checks: list[str] = []
-                if ok and svc.name == "team-memory-web":
-                    try:
-                        data = resp.json()
-                        for check_name, check_val in data.get("checks", {}).items():
-                            if isinstance(check_val, dict) and check_val.get("status") == "down":
-                                err = check_val.get("error", "unknown")
-                                degraded_checks.append(f"{check_name}: {err[:60]}")
-                    except Exception:
-                        pass
-                elif ok and svc.name == "team-memory-daemon":
-                    try:
-                        data = resp.json()
-                        rw = data.get("refinement_worker", {})
-                        if rw and not rw.get("healthy", True):
-                            degraded_checks.append(f"refinement_worker: unhealthy (fails={rw.get('fail_count', 0)})")
-                        maint = data.get("maintenance", {})
-                        if maint:
-                            if not maint.get("janitor_running", True):
-                                degraded_checks.append("janitor: not running")
-                            if not maint.get("auto_dream_running", True):
-                                degraded_checks.append("auto_dream: not running")
-                    except Exception:
-                        pass
+            client = self._get_http_client(svc.timeout)
+            resp = await client.get(svc.url, timeout=svc.timeout)
+            ok = resp.status_code == svc.expected_status
+            # Parse health JSON for degraded checks
+            degraded_checks: list[str] = []
+            if ok and svc.name == "team-memory-web":
+                try:
+                    data = resp.json()
+                    for check_name, check_val in data.get("checks", {}).items():
+                        if isinstance(check_val, dict) and check_val.get("status") == "down":
+                            err = check_val.get("error", "unknown")
+                            degraded_checks.append(f"{check_name}: {err[:60]}")
+                except Exception:
+                    pass
+            elif ok and svc.name == "team-memory-daemon":
+                try:
+                    data = resp.json()
+                    rw = data.get("refinement_worker", {})
+                    if rw and not rw.get("healthy", True):
+                        degraded_checks.append(f"refinement_worker: unhealthy (fails={rw.get('fail_count', 0)})")
+                    maint = data.get("maintenance", {})
+                    if maint:
+                        if not maint.get("janitor_running", True):
+                            degraded_checks.append("janitor: not running")
+                        if not maint.get("auto_dream_running", True):
+                            degraded_checks.append("auto_dream: not running")
+                except Exception:
+                    pass
         except Exception:
             ok = False
             degraded_checks = []
@@ -188,13 +269,28 @@ class ServiceWatchdog:
             logger.error("Restart error: %s", e)
             return False
 
+    async def run_once(self) -> dict[str, bool]:
+        """Run a single probe round with optional state persistence, then close HTTP client."""
+        self.load_state()
+        results: dict[str, bool] = {}
+        try:
+            for key, svc in self._services.items():
+                results[key] = await self.check_service(svc)
+            self.save_state()
+        finally:
+            await self.aclose()
+        return results
+
     async def _loop(self) -> None:
         """Main watchdog loop."""
         logger.info("Watchdog started (interval=%ds)", self.config.watchdog_interval)
-        while self._running:
-            for svc in self._services.values():
-                await self.check_service(svc)
-            await asyncio.sleep(self.config.watchdog_interval)
+        try:
+            while self._running:
+                for svc in self._services.values():
+                    await self.check_service(svc)
+                await asyncio.sleep(self.config.watchdog_interval)
+        finally:
+            await self.aclose()
 
     def start(self) -> None:
         """Start watchdog background task."""
@@ -220,14 +316,35 @@ class ServiceWatchdog:
 
 def main():
     """Entry point for standalone watchdog."""
-    import sys
+    import argparse
+
+    parser = argparse.ArgumentParser(description="TeamMemory service watchdog")
+    parser.add_argument("config_path", nargs="?", default=None, help="Optional path to monitoring.yaml")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run a single probe round (persisting state) and exit immediately",
+    )
+    parser.add_argument(
+        "--state-file",
+        default=DEFAULT_WATCHDOG_STATE_FILE,
+        help="State file used in --once mode to persist failure counters & alert cooldowns",
+    )
+    args = parser.parse_args()
 
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    cfg = load_monitoring_config(sys.argv[1] if len(sys.argv) > 1 else None)
-    watchdog = ServiceWatchdog(config=cfg)
+    cfg = load_monitoring_config(args.config_path)
+    watchdog = ServiceWatchdog(
+        config=cfg,
+        state_file=args.state_file if args.once else None,
+    )
+
+    if args.once:
+        asyncio.run(watchdog.run_once())
+        return
 
     loop = asyncio.new_event_loop()
     watchdog._running = True

@@ -348,6 +348,10 @@ def create_app(config: DaemonConfig | None = None) -> FastAPI:
                 _ew.resume()
                 logger.info("[WAKE]  AttributionEvalWorker resumed")
 
+            from team_memory.utils.memory_trim import trim_memory
+
+            trim_memory()
+
             import json as _json2
             import time as _time2
 

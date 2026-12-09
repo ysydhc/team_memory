@@ -348,6 +348,11 @@ class RefinementWorker:
                 self._consecutive_tick_failures += 1
                 logger.exception("RefinementWorker tick failed")
 
+            if self._tick_count % 20 == 0:
+                from team_memory.utils.memory_trim import trim_memory
+
+                trim_memory()
+
             try:
                 await asyncio.sleep(self._cfg.scan_interval_seconds)
             except asyncio.CancelledError:
