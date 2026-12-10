@@ -46,7 +46,7 @@ def derive_overview_fallback(solution_doc: str, max_len: int = OVERVIEW_FALLBACK
     return chunk or t[:max_len]
 
 
-EMBEDDING_CONTENT_BUDGET = 1000
+EMBEDDING_CONTENT_BUDGET = 2400
 
 
 def _embedding_text_for_archive(
@@ -57,11 +57,18 @@ def _embedding_text_for_archive(
     tags: list[str] | None = None,
     solution_doc: str | None = None,
 ) -> str:
-    """Build text for embedding from L0+L1 fields.
+    """Build text for embedding from L0+L1 fields plus hoisted L2 code anchors.
 
-    Content strategy: use overview first; if shorter than EMBEDDING_CONTENT_BUDGET,
-    fill the remaining budget with solution_doc head.
+    Content strategy:
+    1. Include title, value_summary, content_type, and tags.
+    2. Extract 0ms code-grounded anchors (file_paths, symbols, commit_sha) across
+       overview + solution_doc so deep L2 entities are never lost to truncation
+       (Contextual Retrieval header hoisting).
+    3. Fill up to EMBEDDING_CONTENT_BUDGET chars using overview first, then
+       solution_doc head for any remaining budget.
     """
+    from team_memory.services.memory.evidence_anchors import extract_evidence_anchors
+
     parts = [title or ""]
     if value_summary:
         parts.append(value_summary.strip())
@@ -72,6 +79,18 @@ def _embedding_text_for_archive(
 
     ov = (overview or "").strip()
     sol = (solution_doc or "").strip()
+    if ov or sol:
+        anchors = extract_evidence_anchors(ov, sol)
+        anchor_lines: list[str] = []
+        if anchors.get("file_paths"):
+            anchor_lines.append(f"files: {', '.join(anchors['file_paths'])}")
+        if anchors.get("symbols"):
+            anchor_lines.append(f"symbols: {', '.join(anchors['symbols'])}")
+        if anchors.get("commit_sha"):
+            anchor_lines.append(f"commit: {anchors['commit_sha']}")
+        if anchor_lines:
+            parts.append("\n".join(anchor_lines))
+
     budget = EMBEDDING_CONTENT_BUDGET
     if ov:
         parts.append(ov[:budget])

@@ -25,7 +25,7 @@ guardrails:
        (``epistemic_tier='verified'``), or deleted experiences.
      * Skips experiences with explicit positive feedback (rating >= 4) in the
        lookback window.
-     * Rate-limited to <= 2 per 24h (configurable) and <= 2 per 7d per
+     * Rate-limited to <= 1 per 24h (configurable) and <= 1 per 7d per
        experience per tenant.
 
 3. Contradiction handling:
@@ -59,8 +59,8 @@ HIGH_RELEVANCE_THRESHOLD = 0.5
 NEGATIVE_MIN_RECALLS = 5
 NEGATIVE_LOOKBACK_DAYS = 7
 POSITIVE_DAILY_CAP = 2
-NEGATIVE_DAILY_CAP = 2
-NEGATIVE_WEEKLY_CAP = 2
+NEGATIVE_DAILY_CAP = 1
+NEGATIVE_WEEKLY_CAP = 1
 
 
 def _extract_result_id(entry: Any) -> str | None:

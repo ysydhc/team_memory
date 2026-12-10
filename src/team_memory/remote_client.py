@@ -100,6 +100,8 @@ class RemoteTMClient:
         experience_type: str | None = None,
         project: str | None = None,
         group_key: str | None = None,
+        epistemic_tier: str | None = None,
+        evidence: str | None = None,
         helpful_experience_ids: list[str] | None = None,
         outdated_experience_ids: list[str] | None = None,
     ) -> dict:
@@ -120,6 +122,10 @@ class RemoteTMClient:
             body["project"] = project
         if group_key is not None:
             body["group_key"] = group_key
+        if epistemic_tier is not None:
+            body["epistemic_tier"] = epistemic_tier
+        if evidence is not None:
+            body["evidence"] = evidence
         if helpful_experience_ids is not None:
             body["helpful_experience_ids"] = helpful_experience_ids
         if outdated_experience_ids is not None:

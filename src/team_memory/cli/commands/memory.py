@@ -50,6 +50,10 @@ def cmd_save(args: argparse.Namespace) -> None:
         body["project"] = project
     if args.group_key:
         body["group_key"] = args.group_key
+    if getattr(args, "epistemic_tier", None):
+        body["epistemic_tier"] = args.epistemic_tier
+    if getattr(args, "evidence", None):
+        body["evidence"] = args.evidence
     if getattr(args, "helpful_ids", None):
         body["helpful_experience_ids"] = [
             i.strip() for i in args.helpful_ids.split(",") if i.strip()

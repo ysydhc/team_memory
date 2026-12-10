@@ -80,6 +80,15 @@ def register_core_subparsers(sub: argparse._SubParsersAction) -> None:
     p_save.add_argument("--project", help="Project scope (auto-inferred if omitted)")
     p_save.add_argument("--group-key", help="Group key for deduplication")
     p_save.add_argument(
+        "--epistemic-tier",
+        choices=("verified", "tool_grounded", "auto_extract"),
+        help="Epistemic reliability tier (verified | tool_grounded | auto_extract)",
+    )
+    p_save.add_argument(
+        "--evidence",
+        help="Verification command/output evidence (e.g. 'pytest -q -> 12 passed, exit code 0')",
+    )
+    p_save.add_argument(
         "--helpful-ids",
         help="Comma-separated experience IDs that helped (piggybacks explicit positive feedback)",
     )
