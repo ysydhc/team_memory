@@ -293,7 +293,7 @@ def _repo_name_from_remote_url(url: str) -> str | None:
 
     Examples:
       "https://github.com/org/my-repo.git"                -> "my-repo"
-      "git@icode.baidu.com:baidu/mobile/adx-sdk-ios.git"  -> "adx-sdk-ios"
+      "git@git.example.com:org/mobile/mobile-sdk-ios.git" -> "mobile-sdk-ios"
       "ssh://git@host:2222/org/repo/"                     -> "repo"
     """
     cleaned = (url or "").strip().rstrip("/\\")
@@ -522,16 +522,16 @@ def match_file_to_candidate_root(
     # 2. Exact directory ancestor segment /<repo_basename>/
     # Exclude leaf file name unless raw_tf ended with '/' or is an existing directory.
     is_dir_target = raw_tf.endswith("/") or tf_path.is_dir()
-    dir_Target_str = tf_clean + "/" if is_dir_target else str(tf_path.parent).rstrip("/") + "/"
+    dir_target_str = tf_clean + "/" if is_dir_target else str(tf_path.parent).rstrip("/") + "/"
     for root in roots_by_name_len:
         bname = Path(root).name
-        if bname and f"/{bname}/" in dir_Target_str:
+        if bname and f"/{bname}/" in dir_target_str:
             return root
 
     # 3. External worktree directory segment /<repo_basename>-<suffix>/
-    ancestor_Target = tf_path if is_dir_target else tf_path.parent
+    ancestor_target = tf_path if is_dir_target else tf_path.parent
     ancestors: list[Path] = []
-    cur = ancestor_Target
+    cur = ancestor_target
     while True:
         if cur.name and cur.name not in (".", "/"):
             ancestors.append(cur)

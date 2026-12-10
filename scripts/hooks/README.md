@@ -63,7 +63,7 @@ Copy the hooks configuration to the project root:
 ```bash
 # The template is already in the repo at .cursor/hooks.json
 # If you need to set it up for a different project, copy and edit:
-cp /Users/yeshouyou/Work/agent/team_doc/.cursor/hooks.json /path/to/your/project/.cursor/hooks.json
+cp /path/to/team_doc/.cursor/hooks.json /path/to/your/project/.cursor/hooks.json
 ```
 
 Make sure the `command` paths inside `.cursor/hooks.json` point to the correct
@@ -76,7 +76,7 @@ Copy the Claude Code hooks template to the user-level hooks config:
 ```bash
 # Claude Code reads hooks from ~/.claude/hooks.json
 mkdir -p ~/.claude
-cp /Users/yeshouyou/Work/agent/team_doc/scripts/hooks/claude_hooks_template.json ~/.claude/hooks.json
+cp /path/to/team_doc/scripts/hooks/claude_hooks_template.json ~/.claude/hooks.json
 ```
 
 Edit `~/.claude/hooks.json` if you need to adjust script paths for your setup.
@@ -88,24 +88,24 @@ them from the command line:
 
 ```bash
 # Test sessionStart hook (Cursor)
-echo '{"workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"], "conversation_id": "test-123"}' \
-  | python3 /Users/yeshouyou/Work/agent/team_doc/scripts/hooks/cursor_session_start.py
+echo '{"workspace_roots": ["/path/to/team_doc"], "conversation_id": "test-123"}' \
+  | python3 /path/to/team_doc/scripts/hooks/cursor_session_start.py
 
 # Test beforeSubmitPrompt hook — with a trigger keyword
-echo '{"prompt": "之前遇到过类似的问题吗？", "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"]}' \
-  | python3 /Users/yeshouyou/Work/agent/team_doc/scripts/hooks/cursor_before_prompt.py
+echo '{"prompt": "之前遇到过类似的问题吗？", "workspace_roots": ["/path/to/team_doc"]}' \
+  | python3 /path/to/team_doc/scripts/hooks/cursor_before_prompt.py
 
 # Test beforeSubmitPrompt hook — without a trigger keyword (should return {})
-echo '{"prompt": "Hello world", "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"]}' \
-  | python3 /Users/yeshouyou/Work/agent/team_doc/scripts/hooks/cursor_before_prompt.py
+echo '{"prompt": "Hello world", "workspace_roots": ["/path/to/team_doc"]}' \
+  | python3 /path/to/team_doc/scripts/hooks/cursor_before_prompt.py
 
 # Test afterAgentResponse hook
-echo '{"conversation_id": "test-123", "prompt": "Here is the solution...", "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"]}' \
-  | python3 /Users/yeshouyou/Work/agent/team_doc/scripts/hooks/cursor_after_response.py
+echo '{"conversation_id": "test-123", "prompt": "Here is the solution...", "workspace_roots": ["/path/to/team_doc"]}' \
+  | python3 /path/to/team_doc/scripts/hooks/cursor_after_response.py
 
 # Test Claude Code sessionStart hook
-echo '{"workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"], "conversation_id": "test-456"}' \
-  | python3 /Users/yeshouyou/Work/agent/team_doc/scripts/hooks/claude_session_start.py
+echo '{"workspace_roots": ["/path/to/team_doc"], "conversation_id": "test-456"}' \
+  | python3 /path/to/team_doc/scripts/hooks/claude_session_start.py
 ```
 
 **Note**: The MCP-dependent hooks (`sessionStart`, `beforeSubmitPrompt`) require

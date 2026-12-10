@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from team_memory.config.llm import resolve_default_llm_base_url
+
 try:
     import tomllib
 except ModuleNotFoundError:
@@ -57,6 +59,10 @@ def _load_dotenv() -> None:
     root = _find_project_root()
     if root and (root / ".env").exists():
         load_dotenv(root / ".env", override=False)
+    # Also try team_memory source repo root .env (for editable installs invoked from other workspaces)
+    pkg_repo_env = Path(__file__).resolve().parent.parent.parent / ".env"
+    if pkg_repo_env.exists():
+        load_dotenv(pkg_repo_env, override=False)
     # Also try CWD
     load_dotenv(override=False)
     # Also try user global ~/.config/tm/.env (for source-free installs)
@@ -103,7 +109,7 @@ class LLMConfig:
     personal_memory_extractor, auto_dream, solution_backfill.
     """
 
-    base_url: str = "https://gw.gburouter.com/v1"
+    base_url: str = field(default_factory=resolve_default_llm_base_url)
     api_key: str = ""
     api_key_env: str = "GATEWAY_API_KEY"  # Reference to env var name, e.g. "GATEWAY_API_KEY"
     model: str = "gbu-gemini-3.8-flash"
@@ -172,7 +178,11 @@ class ClientConfig:
 
         # --- [llm] ---
         llm = toml_data.get("llm", {})
-        config.llm.base_url = os.environ.get("TM_LLM_BASE_URL") or llm.get("base_url", config.llm.base_url)
+        config.llm.base_url = (
+            os.environ.get("TM_LLM_BASE_URL")
+            or os.environ.get("GATEWAY_BASE_URL")
+            or llm.get("base_url", config.llm.base_url)
+        )
         config.llm.api_key = llm.get("api_key", "")
         config.llm.api_key_env = llm.get("api_key_env", "")
         config.llm.model = os.environ.get("TM_LLM_MODEL") or llm.get("model", config.llm.model)
@@ -234,7 +244,7 @@ class ClientConfig:
         env_keys = {
             "server.url": bool(os.environ.get("TM_SERVER_URL") or os.environ.get("TM_BASE_URL")),
             "server.api_key": bool(os.environ.get("TEAM_MEMORY_API_KEY")),
-            "llm.base_url": bool(os.environ.get("TM_LLM_BASE_URL")),
+            "llm.base_url": bool(os.environ.get("TM_LLM_BASE_URL") or os.environ.get("GATEWAY_BASE_URL")),
             "llm.model": bool(os.environ.get("TM_LLM_MODEL")),
             "conversation.db_path": bool(os.environ.get("TM_CONVERSATION_DB")),
             "wiki.db_path": bool(os.environ.get("TM_WIKI_DB")),
@@ -299,7 +309,14 @@ class ClientConfig:
         # llm.base_url
         if os.environ.get("TM_LLM_BASE_URL"):
             config.llm.base_url = os.environ["TM_LLM_BASE_URL"]
-            sources["llm.base_url"] = "env: TM_LLM_BASE_URL"
+            sources["llm.base_url"] = (
+                ".env file" if "TM_LLM_BASE_URL" in dotenv_vars else "env: TM_LLM_BASE_URL"
+            )
+        elif os.environ.get("GATEWAY_BASE_URL"):
+            config.llm.base_url = os.environ["GATEWAY_BASE_URL"]
+            sources["llm.base_url"] = (
+                ".env file" if "GATEWAY_BASE_URL" in dotenv_vars else "env: GATEWAY_BASE_URL"
+            )
         elif llm.get("base_url"):
             config.llm.base_url = llm["base_url"]
             sources["llm.base_url"] = "config.toml"

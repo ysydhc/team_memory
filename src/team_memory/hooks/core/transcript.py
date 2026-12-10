@@ -29,7 +29,7 @@ _UNCLOSED_META_TAG_RE = re.compile(
 
 
 def resolve_antigravity_transcript_path(transcript_path: str, conversation_id: str = "") -> str:
-    """Return existing transcript_path or fallback across ~/.gemini/antigravity*/brain/<conv_id>/.../transcript.jsonl."""
+    """Return existing transcript_path or fallback across ~/.gemini/antigravity*/brain/<id>/.../transcript.jsonl."""
     if transcript_path and os.path.isfile(transcript_path):
         return transcript_path
     conv_id = (conversation_id or "").strip()

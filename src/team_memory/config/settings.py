@@ -84,12 +84,16 @@ class Settings(BaseSettings):
 
 
 def _resolve_env_vars(value: str) -> str:
-    """Resolve ${ENV_VAR} patterns in string values."""
+    """Resolve ${ENV_VAR} and ${ENV_VAR:-default} patterns in string values."""
     if not isinstance(value, str):
         return value
     if value.startswith("${") and value.endswith("}"):
-        env_name = value[2:-1]
-        return os.environ.get(env_name, "")
+        inner = value[2:-1]
+        if ":-" in inner:
+            env_name, default_val = inner.split(":-", 1)
+            val = os.environ.get(env_name.strip(), "").strip()
+            return val if val else default_val
+        return os.environ.get(inner, "")
     return value
 
 

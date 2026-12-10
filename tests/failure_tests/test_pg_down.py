@@ -37,7 +37,7 @@ class TestPgDown:
                 json={
                     "conversation_id": sid,
                     "prompt": f"PG down test round {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 },
                 timeout=10,
             )
@@ -46,7 +46,7 @@ class TestPgDown:
                 json={
                     "conversation_id": sid,
                     "response_text": f"Response to round {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 },
                 timeout=10,
             )

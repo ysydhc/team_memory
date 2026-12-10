@@ -151,7 +151,7 @@ async def _refine_via_openai(
     *,
     project: str = "default",
     model: str = "gbu-gemini-3.8-flash",
-    base_url: str = "https://gw.gburouter.com/v1",
+    base_url: str | None = None,
     api_key: str | None = None,
     timeout: float = 30.0,
     max_input_chars: int = 6000,

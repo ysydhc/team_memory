@@ -258,7 +258,9 @@ class MutationResolver:
         candidates: list[dict[str, Any]],
     ) -> dict[str, Any]:
         """Call lightweight LLM for write-time conflict adjudication."""
-        base_url = getattr(self._llm_config, "base_url", "https://gw.gburouter.com/v1").rstrip("/")
+        from team_memory.config.llm import resolve_default_llm_base_url
+
+        base_url = (getattr(self._llm_config, "base_url", "") or resolve_default_llm_base_url()).rstrip("/")
         if not base_url.endswith("/v1"):
             base_url = f"{base_url}/v1"
         model = getattr(self._llm_config, "model", "gbu-gemini-3.8-flash")

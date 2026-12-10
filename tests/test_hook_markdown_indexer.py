@@ -22,19 +22,19 @@ def sample_config(tmp_path):
     cfg = {
         "vaults": [
             {
-                "path": "/Users/yeshouyou/Work/ad_learning",
+                "path": "/Users/dev/Work/ad_learning",
                 "project": "ad_learning",
                 "index_patterns": ["docs/**/*.md", "ad_literacy/**/*.md", "technology/**/*.md"],
                 "exclude_patterns": [".obsidian/**", ".git/**"],
             },
             {
-                "path": "/Users/yeshouyou/Work/agent/ai_learning",
+                "path": "/Users/dev/Work/agent/ai_learning",
                 "project": "ai_learning",
                 "index_patterns": ["**/*.md"],
                 "exclude_patterns": [".obsidian/**", ".git/**"],
             },
             {
-                "path": "/Users/yeshouyou/Work/agent/team_doc",
+                "path": "/Users/dev/Work/agent/team_doc",
                 "project": "team_doc",
                 "index_patterns": ["plans/**/*.md"],
                 "exclude_patterns": [".obsidian/**", ".git/**"],
@@ -159,15 +159,15 @@ class TestResolveProject:
     """MarkdownIndexer.resolve_project"""
 
     def test_ad_learning(self, sample_config):
-        path = "/Users/yeshouyou/Work/ad_learning/docs/something.md"
+        path = "/Users/dev/Work/ad_learning/docs/something.md"
         assert MarkdownIndexer.resolve_project(path, sample_config) == "ad_learning"
 
     def test_ai_learning(self, sample_config):
-        path = "/Users/yeshouyou/Work/agent/ai_learning/notes/llm.md"
+        path = "/Users/dev/Work/agent/ai_learning/notes/llm.md"
         assert MarkdownIndexer.resolve_project(path, sample_config) == "ai_learning"
 
     def test_team_doc(self, sample_config):
-        path = "/Users/yeshouyou/Work/agent/team_doc/plans/sprint.md"
+        path = "/Users/dev/Work/agent/team_doc/plans/sprint.md"
         assert MarkdownIndexer.resolve_project(path, sample_config) == "team_doc"
 
     def test_unknown_path_returns_default(self, sample_config):
@@ -184,33 +184,33 @@ class TestShouldIndex:
     """MarkdownIndexer.should_index"""
 
     def test_matching_index_pattern(self, sample_config):
-        path = "/Users/yeshouyou/Work/ad_learning/docs/guide.md"
+        path = "/Users/dev/Work/ad_learning/docs/guide.md"
         assert MarkdownIndexer.should_index(path, sample_config) is True
 
     def test_matching_index_pattern_ai_learning(self, sample_config):
-        path = "/Users/yeshouyou/Work/agent/ai_learning/anything.md"
+        path = "/Users/dev/Work/agent/ai_learning/anything.md"
         assert MarkdownIndexer.should_index(path, sample_config) is True
 
     def test_matching_index_pattern_team_doc(self, sample_config):
-        path = "/Users/yeshouyou/Work/agent/team_doc/plans/2024.md"
+        path = "/Users/dev/Work/agent/team_doc/plans/2024.md"
         assert MarkdownIndexer.should_index(path, sample_config) is True
 
     def test_exclude_patterns(self, sample_config):
-        path = "/Users/yeshouyou/Work/ad_learning/.obsidian/app.json.md"
+        path = "/Users/dev/Work/ad_learning/.obsidian/app.json.md"
         assert MarkdownIndexer.should_index(path, sample_config) is False
 
     def test_git_excluded(self, sample_config):
-        path = "/Users/yeshouyou/Work/agent/ai_learning/.git/COMMIT_EDITMSG.md"
+        path = "/Users/dev/Work/agent/ai_learning/.git/COMMIT_EDITMSG.md"
         assert MarkdownIndexer.should_index(path, sample_config) is False
 
     def test_non_md_file(self, sample_config):
-        path = "/Users/yeshouyou/Work/ad_learning/docs/guide.txt"
+        path = "/Users/dev/Work/ad_learning/docs/guide.txt"
         assert MarkdownIndexer.should_index(path, sample_config) is False
 
     def test_no_matching_index_pattern(self, sample_config):
         # ad_learning only indexes docs/**, ad_literacy/**, technology/**
         # A file in root should not match
-        path = "/Users/yeshouyou/Work/ad_learning/random.md"
+        path = "/Users/dev/Work/ad_learning/random.md"
         assert MarkdownIndexer.should_index(path, sample_config) is False
 
     def test_path_not_in_any_vault(self, sample_config):

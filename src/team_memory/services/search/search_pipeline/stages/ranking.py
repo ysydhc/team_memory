@@ -64,8 +64,10 @@ class SearchRankingMixin:
 
         import httpx
 
+        from team_memory.config.llm import resolve_default_llm_base_url
+
         top_slice = candidates[:5]
-        base_url = getattr(self._llm_config, "base_url", "https://gw.gburouter.com/v1").rstrip("/")
+        base_url = (getattr(self._llm_config, "base_url", "") or resolve_default_llm_base_url()).rstrip("/")
         if not base_url.endswith("/v1"):
             base_url = f"{base_url}/v1"
         model = getattr(self._llm_config, "model", "gbu-gemini-3.8-flash")

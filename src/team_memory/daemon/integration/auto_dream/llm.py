@@ -7,6 +7,7 @@ import logging
 import os
 from typing import Any
 
+from team_memory.config.llm import resolve_default_llm_base_url
 from team_memory.daemon.integration.auto_dream.state import _estimate_tokens
 from team_memory.services.llm.llm_client import LLMClient, LLMError
 
@@ -59,7 +60,7 @@ class AutoDreamLLMMixin:
             os.environ.get("TM_LLM_BASE_URL", "").strip()
             or (ref.base_url or "").strip()
             or (getattr(client_llm, "base_url", "") if client_llm else "").strip()
-            or "https://gw.gburouter.com/v1"
+            or resolve_default_llm_base_url()
         )
         api_key = ""
         if ref.api_key_env:

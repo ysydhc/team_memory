@@ -123,7 +123,7 @@ class TestPriorityBoostAndHybridRanking:
     async def test_upsert_by_semantic_boosts_priority_on_repeat_hit(self) -> None:
         existing_row = _FakePersonalMemoryRow(
             id=uuid.uuid4(),
-            user_id="yeshouyou",
+            user_id="alice",
             content="在开发过程中倾向于使用 /spec-copilot",
             priority=60,
         )
@@ -139,7 +139,7 @@ class TestPriorityBoostAndHybridRanking:
             mock_find.return_value = existing_row
             mock_get.return_value = existing_row
             updated = await repo.upsert_by_semantic(
-                user_id="yeshouyou",
+                user_id="alice",
                 content="复杂需求开发倾向于使用 /spec-copilot 进行分阶段推进",
                 embedding=[0.1] * 8,
                 priority=65,

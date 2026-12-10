@@ -8,11 +8,12 @@ import re
 
 import httpx
 
+from team_memory.config.llm import resolve_default_llm_base_url
 from team_memory.daemon.quality.arena.models import EvalResult
 
 logger = logging.getLogger("arena.evaluator")
 
-DEFAULT_BASE_URL = os.environ.get("ARENA_LLM_BASE_URL", "https://gw.gburouter.com/v1")
+DEFAULT_BASE_URL = resolve_default_llm_base_url("ARENA_LLM_BASE_URL")
 DEFAULT_MODEL = os.environ.get("ARENA_EVALUATOR_MODEL", "gbu-gemini-3.8-flash")
 DEFAULT_API_KEY = (
     os.environ.get("ARENA_LLM_API_KEY", "")
@@ -44,7 +45,9 @@ class ArenaEvaluator:
         timeout: int = 60,
         max_retries: int = 3,
     ) -> None:
-        self._base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
+        self._base_url = (
+            base_url or resolve_default_llm_base_url("ARENA_LLM_BASE_URL", fallback=DEFAULT_BASE_URL)
+        ).rstrip("/")
         self._model = model or DEFAULT_MODEL
         self._api_key = api_key or DEFAULT_API_KEY
         self._timeout = timeout

@@ -78,8 +78,8 @@ class TestGitWorktreeProjectResolution:
         assert infer_project_name(str(bare_dir)) == "my_bare_service"
 
         # With origin remote: prefers origin repo name
-        _git(["remote", "add", "origin", "git@icode.baidu.com:baidu/mobile/adx-sdk-ios.git"], bare_dir)
-        assert infer_project_name(str(bare_dir)) == "adx_sdk_ios"
+        _git(["remote", "add", "origin", "git@git.example.com:org/mobile/mobile-sdk-ios.git"], bare_dir)
+        assert infer_project_name(str(bare_dir)) == "mobile_sdk_ios"
 
     def test_older_git_without_path_format_absolute_fallback(self, tmp_path: Path) -> None:
         """Simulate older git where --path-format=absolute fails and relative --git-common-dir is used."""
@@ -110,7 +110,7 @@ class TestGitWorktreeProjectResolution:
         [
             ("https://github.com/org/adx-sdk-android.git", "adx-sdk-android"),
             ("https://github.com/org/adx-sdk-android/", "adx-sdk-android"),
-            ("git@icode.baidu.com:baidu/gensoft-ipcs-mobile/adx-sdk-ios.git", "adx-sdk-ios"),
+            ("git@git.example.com:org/mobile/mobile-sdk-ios.git", "mobile-sdk-ios"),
             ("ssh://git@host:2222/team/team_doc.git", "team_doc"),
             ("/local/path/to/inapp-adx.git", "inapp-adx"),
             ("", None),

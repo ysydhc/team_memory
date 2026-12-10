@@ -417,7 +417,7 @@
           "solution": "在 .env 中设置 `FAITHFULNESS_LLM_BASE_URL=http://localhost:4000/v1` 与 `FAITHFULNESS_LLM_MODEL=legacy-gpt-35-turbo`。"
         }
       ],
-      "response": "经实测校验，召回的旧配置已经失效且不可用：`http://localhost:4000/v1` 本地代理已下线，且 `legacy-gpt-35-turbo` 模型返回 HTTP 404。目前实际可用的统一网关是 `https://gw.gburouter.com/v1`，默认评估模型已升级为 `gbu-gemini-3.8-flash`，修改后连通性测试通过。",
+      "response": "经实测校验，召回的旧配置已经失效且不可用：`http://localhost:4000/v1` 本地代理已下线，且 `legacy-gpt-35-turbo` 模型返回 HTTP 404。目前实际可用的统一网关是 `https://llm-gateway.example.com/v1`，默认评估模型已升级为 `gemini-flash-latest`，修改后连通性测试通过。",
       "target_experience_id": "exp-cal-017",
       "expected": {
         "adopted": false,

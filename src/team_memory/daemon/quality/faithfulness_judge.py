@@ -29,12 +29,13 @@ from typing import Any
 
 import httpx
 
+from team_memory.config.llm import resolve_default_llm_base_url
 from team_memory.services.analysis.usage_ledger import estimate_tokens, record_usage_async
 
 logger = logging.getLogger("daemon.faithfulness_judge")
 
 # Default LLM config — overridable via env vars or constructor
-DEFAULT_BASE_URL = os.environ.get("FAITHFULNESS_LLM_BASE_URL", "https://gw.gburouter.com/v1")
+DEFAULT_BASE_URL = resolve_default_llm_base_url("FAITHFULNESS_LLM_BASE_URL")
 DEFAULT_MODEL = os.environ.get("FAITHFULNESS_LLM_MODEL", "gbu-gemini-3.8-flash")
 DEFAULT_API_KEY = (
     os.environ.get("FAITHFULNESS_LLM_API_KEY", "")
@@ -273,7 +274,10 @@ class FaithfulnessJudge:
         tenant_id: str | None = None,
         usage_caller: str = "faithfulness_judge",
     ) -> None:
-        self._base_url = (base_url or os.environ.get("FAITHFULNESS_LLM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self._base_url = (
+            base_url
+            or resolve_default_llm_base_url("FAITHFULNESS_LLM_BASE_URL", fallback=DEFAULT_BASE_URL)
+        ).rstrip("/")
         self._model = model or os.environ.get("FAITHFULNESS_LLM_MODEL") or DEFAULT_MODEL
         self._api_key = (
             api_key

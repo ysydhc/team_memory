@@ -37,4 +37,4 @@ watchdog:
   log_file: "/tmp/tm-watchdog.log"
   restart_web: "cd {workspace} && make web-restart"
   restart_daemon: "cd {workspace} && make daemon-stop && make daemon-install"
-  workspace: "/Users/yeshouyou/Work/agent/team_doc"
+  workspace: ""

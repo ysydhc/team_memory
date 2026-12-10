@@ -7,7 +7,11 @@
 
 set -e
 
-PYTHON="/Users/yeshouyou/miniconda3/envs/team_memory/bin/python3"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHON="${PYTHON:-$HOME/miniconda3/envs/team_memory/bin/python3}"
+if [ ! -x "$PYTHON" ]; then
+    PYTHON="$(command -v python3 || echo python3)"
+fi
 DB="$HOME/.cache/tm-pipeline/drafts.db"
 DAEMON="http://localhost:3901"
 SESSION="e2e-verify-$(date +%s)"
@@ -38,14 +42,14 @@ echo ""
 echo "1. Simulating 3-turn conversation..."
 
 curl -s -X POST "$DAEMON/hooks/session_start" -H "Content-Type: application/json" \
-  -d "{\"conversation_id\":\"$SESSION\",\"workspace_roots\":[\"/Users/yeshouyou/Work/agent/team_doc\"]}" >/dev/null
+  -d "{\"conversation_id\":\"$SESSION\",\"workspace_roots\":[\"$REPO_ROOT\"]}" >/dev/null
 
 for i in 1 2 3; do
     curl -s -X POST "$DAEMON/hooks/before_prompt" -H "Content-Type: application/json" \
-      -d "{\"conversation_id\":\"$SESSION\",\"prompt\":\"Test question $i about tm-cli config\",\"workspace_roots\":[\"/Users/yeshouyou/Work/agent/team_doc\"]}" >/dev/null
+      -d "{\"conversation_id\":\"$SESSION\",\"prompt\":\"Test question $i about tm-cli config\",\"workspace_roots\":[\"$REPO_ROOT\"]}" >/dev/null
 
     RESP=$(curl -s -X POST "$DAEMON/hooks/after_response" -H "Content-Type: application/json" \
-      -d "{\"conversation_id\":\"$SESSION\",\"response_text\":\"Test answer $i: tm-cli config manages user configuration with priority env > .env > toml > default.\",\"workspace_roots\":[\"/Users/yeshouyou/Work/agent/team_doc\"]}")
+      -d "{\"conversation_id\":\"$SESSION\",\"response_text\":\"Test answer $i: tm-cli config manages user configuration with priority env > .env > toml > default.\",\"workspace_roots\":[\"$REPO_ROOT\"]}")
 
     CONVERGENCE=$(echo "$RESP" | $PYTHON -c "import sys,json; print(json.load(sys.stdin).get('convergence',False))" 2>/dev/null)
     if [ "$i" = "3" ] && [ "$CONVERGENCE" = "True" ]; then
@@ -58,7 +62,7 @@ for i in 1 2 3; do
 done
 
 curl -s -X POST "$DAEMON/hooks/session_end" -H "Content-Type: application/json" \
-  -d "{\"conversation_id\":\"$SESSION\",\"workspace_roots\":[\"/Users/yeshouyou/Work/agent/team_doc\"]}" >/dev/null
+  -d "{\"conversation_id\":\"$SESSION\",\"workspace_roots\":[\"$REPO_ROOT\"]}" >/dev/null
 echo ""
 
 # --- Verify SQLite ---

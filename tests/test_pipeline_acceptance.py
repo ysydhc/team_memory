@@ -212,7 +212,7 @@ class TestBeforePromptStorage:
         input_data = {
             "conversation_id": "test-sess-1",
             "prompt": "How do I configure fish shell?",
-            "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+            "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
         }
         await process_before_prompt(input_data, config, sink, buf, wiki)
 
@@ -226,7 +226,7 @@ class TestBeforePromptStorage:
         input_data = {
             "conversation_id": "test-sess-2",
             "prompt": "hello",
-            "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+            "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
         }
         await process_before_prompt(input_data, config, sink, buf, wiki)
 
@@ -256,7 +256,7 @@ class TestAfterResponseStorage:
         input_data = {
             "conversation_id": "test-sess-3",
             "response_text": "Hi! How can I help?",
-            "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+            "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
         }
         await process_after_response(input_data, config, sink, buf, detector, refiner)
 
@@ -271,7 +271,7 @@ class TestAfterResponseStorage:
         input_data = {
             "conversation_id": "test-sess-4",
             "response_text": "",
-            "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+            "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
         }
         result = await process_after_response(input_data, config, sink, buf, detector, refiner)
 
@@ -302,7 +302,7 @@ class TestConvergenceThreshold:
             input_data = {
                 "conversation_id": "test-sess-5",
                 "response_text": f"response {i + 1}",
-                "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
             }
             result = await process_after_response(input_data, config, sink, buf, detector, refiner)
 
@@ -335,7 +335,7 @@ class TestConvergenceThreshold:
                 input_data = {
                     "conversation_id": "test-sess-6",
                     "response_text": f"response {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 }
                 result = await process_after_response(
                     input_data,
@@ -386,7 +386,7 @@ class TestConvergenceReTrigger:
                 input_data = {
                     "conversation_id": "test-sess-7",
                     "response_text": f"response {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 }
                 result = await process_after_response(
                     input_data,
@@ -403,7 +403,7 @@ class TestConvergenceReTrigger:
             input_data = {
                 "conversation_id": "test-sess-7",
                 "response_text": "response 4",
-                "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
             }
             result = await process_after_response(
                 input_data,

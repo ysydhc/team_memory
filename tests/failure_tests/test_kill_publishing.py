@@ -20,7 +20,7 @@ class TestKillPublishing:
                 json={
                     "conversation_id": sid,
                     "prompt": f"Pub kill {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 },
                 timeout=10,
             )
@@ -29,7 +29,7 @@ class TestKillPublishing:
                 json={
                     "conversation_id": sid,
                     "response_text": f"R {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 },
                 timeout=10,
             )

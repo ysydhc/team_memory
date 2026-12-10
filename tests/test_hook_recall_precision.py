@@ -49,9 +49,9 @@ def _make_multi_root_config() -> DaemonConfig:
 
 
 MULTI_ROOTS = [
-    "/Users/yeshouyou/Work/ad_learning",
-    "/Users/yeshouyou/Work/agent/team_doc",
-    "/Users/yeshouyou/Work/agent/phone_pilot",
+    "/Users/dev/Work/ad_learning",
+    "/Users/dev/Work/agent/team_doc",
+    "/Users/dev/Work/agent/phone_pilot",
 ]
 
 
@@ -86,7 +86,7 @@ class TestMultiRootProjectResolution:
         proj3, explicit3 = _resolve_project_with_meta(
             MULTI_ROOTS,
             config,
-            target_files=["/Users/yeshouyou/Work/agent/phone_pilot/src/driver.py"],
+            target_files=["/Users/dev/Work/agent/phone_pilot/src/driver.py"],
         )
         assert proj3 == "phone_pilot"
         assert explicit3 is True
@@ -197,7 +197,7 @@ class TestShortFollowUpAndTopicShortCircuit:
                 await process_before_prompt(
                     {
                         "conversation_id": "sess-b4",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "排查 SearchLogWriter 与 hook_after_response 的采纳率回写逻辑",
                     },
                     config,
@@ -209,7 +209,7 @@ class TestShortFollowUpAndTopicShortCircuit:
                 res2 = await process_before_prompt(
                     {
                         "conversation_id": "sess-b4",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "为什么都是 0？",
                     },
                     config,
@@ -240,7 +240,7 @@ class TestShortFollowUpAndTopicShortCircuit:
                 res1 = await process_before_prompt(
                     {
                         "conversation_id": "sess-b5",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "检查 SearchLogWriter 和 ConversationBuffer 的异步调用",
                     },
                     config,
@@ -254,7 +254,7 @@ class TestShortFollowUpAndTopicShortCircuit:
                 res2 = await process_before_prompt(
                     {
                         "conversation_id": "sess-b5",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "继续分析 SearchLogWriter 和 ConversationBuffer 的返回值",
                     },
                     config,
@@ -303,7 +303,7 @@ class TestPersonaWorkingSetAndCap:
                 res1 = await process_before_prompt(
                     {
                         "conversation_id": "sess-b6",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "帮我重构这个函数和类的实现",
                     },
                     config,
@@ -316,7 +316,7 @@ class TestPersonaWorkingSetAndCap:
                 res2 = await process_before_prompt(
                     {
                         "conversation_id": "sess-b6",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "再写一个函数处理 API 参数",
                     },
                     config,
@@ -329,7 +329,7 @@ class TestPersonaWorkingSetAndCap:
                 res3 = await process_before_prompt(
                     {
                         "conversation_id": "sess-b6",
-                        "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                        "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                         "prompt": "这里遇到了一个报错 exception 需要排查修复",
                     },
                     config,

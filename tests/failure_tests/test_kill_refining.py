@@ -22,7 +22,7 @@ class TestKillRefining:
                 json={
                     "conversation_id": sid,
                     "prompt": f"Kill test {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 },
                 timeout=10,
             )
@@ -31,7 +31,7 @@ class TestKillRefining:
                 json={
                     "conversation_id": sid,
                     "response_text": f"Response {i + 1}",
-                    "workspace_roots": ["/Users/yeshouyou/Work/agent/team_doc"],
+                    "workspace_roots": ["/Users/dev/Work/agent/team_doc"],
                 },
                 timeout=10,
             )

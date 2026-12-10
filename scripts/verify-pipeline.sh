@@ -6,7 +6,10 @@
 
 set -e
 
-PYTHON="/Users/yeshouyou/miniconda3/envs/team_memory/bin/python"
+PYTHON="${PYTHON:-$HOME/miniconda3/envs/team_memory/bin/python}"
+if [ ! -x "$PYTHON" ]; then
+    PYTHON="$(command -v python3 || echo python3)"
+fi
 DB_PATH="$HOME/.cache/tm-pipeline/drafts.db"
 DAEMON_URL="http://localhost:3901"
 WEB_URL="http://localhost:9111"

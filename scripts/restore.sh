@@ -79,8 +79,8 @@ _TM_PYTHON="${PYTHON:-}"
 if [ -z "${_TM_PYTHON}" ] || [ ! -x "${_TM_PYTHON}" ]; then
     if [ -n "${CONDA_PREFIX:-}" ] && [ -x "${CONDA_PREFIX}/bin/python" ]; then
         _TM_PYTHON="${CONDA_PREFIX}/bin/python"
-    elif [ -x "/Users/yeshouyou/miniconda3/envs/team_memory/bin/python" ]; then
-        _TM_PYTHON="/Users/yeshouyou/miniconda3/envs/team_memory/bin/python"
+    elif [ -x "${HOME}/miniconda3/envs/team_memory/bin/python" ]; then
+        _TM_PYTHON="${HOME}/miniconda3/envs/team_memory/bin/python"
     elif [ -x "${ROOT_DIR}/.venv/bin/python" ]; then
         _TM_PYTHON="${ROOT_DIR}/.venv/bin/python"
     else

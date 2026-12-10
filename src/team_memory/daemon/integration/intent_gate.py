@@ -15,11 +15,13 @@ from enum import Enum
 
 import httpx
 
+from team_memory.config.llm import resolve_default_llm_base_url
+
 logger = logging.getLogger("tm_daemon.intent_gate")
 
 # LLM config — same env vars pattern as faithfulness_judge
-DEFAULT_BASE_URL = os.environ.get("INTENT_GATE_LLM_BASE_URL", "") or os.environ.get(
-    "FAITHFULNESS_LLM_BASE_URL", "https://gw.gburouter.com/v1"
+DEFAULT_BASE_URL = resolve_default_llm_base_url(
+    "INTENT_GATE_LLM_BASE_URL", "FAITHFULNESS_LLM_BASE_URL"
 )
 DEFAULT_MODEL = os.environ.get("INTENT_GATE_LLM_MODEL", "") or os.environ.get(
     "FAITHFULNESS_LLM_MODEL", "gbu-gemini-3.8-flash"
@@ -158,7 +160,14 @@ class IntentGate:
         fuse_threshold: int | None = None,
         fuse_cooldown_seconds: int | None = None,
     ) -> None:
-        self._base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
+        self._base_url = (
+            base_url
+            or resolve_default_llm_base_url(
+                "INTENT_GATE_LLM_BASE_URL",
+                "FAITHFULNESS_LLM_BASE_URL",
+                fallback=DEFAULT_BASE_URL,
+            )
+        ).rstrip("/")
         self._model = model or DEFAULT_MODEL
         self._api_key = api_key or DEFAULT_API_KEY
         self._timeout = timeout or DEFAULT_TIMEOUT

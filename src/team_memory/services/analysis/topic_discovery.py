@@ -167,7 +167,9 @@ async def _generate_topic_name(
     """
     import os
 
-    base_url = getattr(llm_config, "base_url", "https://gw.gburouter.com/v1").rstrip("/")
+    from team_memory.config.llm import resolve_default_llm_base_url
+
+    base_url = (getattr(llm_config, "base_url", "") or resolve_default_llm_base_url()).rstrip("/")
     if not base_url.endswith("/v1"):
         base_url = f"{base_url}/v1"
     model = getattr(llm_config, "model", "gbu-gemini-3.8-flash")

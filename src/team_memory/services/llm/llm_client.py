@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from team_memory.config.llm import resolve_default_llm_base_url
 from team_memory.services.analysis.usage_ledger import estimate_tokens, record_usage_async
 
 if TYPE_CHECKING:
@@ -36,7 +37,7 @@ class LLMClient:
 
     @classmethod
     def from_config(cls, llm_config: LLMConfig | None) -> LLMClient:
-        base_url = "https://gw.gburouter.com/v1"
+        base_url = resolve_default_llm_base_url()
         model = "gbu-gemini-3.8-flash"
         api_key = ""
         provider = "generic"

@@ -115,5 +115,5 @@ def load_monitoring_config(config_path: str | None = None) -> MonitoringConfig:
         watchdog_log_file=wd.get("log_file", "/tmp/tm-watchdog.log"),
         restart_web_cmd=wd.get("restart_web", ""),
         restart_daemon_cmd=wd.get("restart_daemon", ""),
-        workspace=wd.get("workspace", ""),
+        workspace=os.path.expanduser(wd.get("workspace", "")) or str(Path(__file__).resolve().parents[3]),
     )

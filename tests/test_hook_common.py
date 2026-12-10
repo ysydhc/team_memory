@@ -49,12 +49,12 @@ class TestGetProjectFromPath:
 
     def test_ad_learning(self):
         config = common.load_config()
-        result = common.get_project_from_path("/Users/yeshouyou/Work/ad_learning", config)
+        result = common.get_project_from_path("/Users/dev/Work/ad_learning", config)
         assert result == "ad_learning"
 
     def test_team_doc(self):
         config = common.load_config()
-        result = common.get_project_from_path("/Users/yeshouyou/Work/agent/team_doc", config)
+        result = common.get_project_from_path("/Users/dev/Work/agent/team_doc", config)
         assert result == "team_doc"
 
     def test_ai_learning(self):

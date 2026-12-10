@@ -545,12 +545,12 @@ def _register_entity_extraction(
         import os as _os
 
         api_key = _os.environ.get(getattr(ee_cfg, "api_key_env", ""), "") or ""
-        from team_memory.config.llm import LLMConfig
+        from team_memory.config.llm import LLMConfig, resolve_default_llm_base_url
 
         extract_llm_config = LLMConfig(
             provider="generic",
             model=getattr(ee_cfg, "model", "gbu-gemini-3.8-flash"),
-            base_url=getattr(ee_cfg, "base_url", "https://gw.gburouter.com/v1"),
+            base_url=getattr(ee_cfg, "base_url", "") or resolve_default_llm_base_url(),
             api_key=api_key,
         )
     else:
