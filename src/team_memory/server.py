@@ -415,6 +415,11 @@ async def memory_save(
     resolved_project = _resolve_project(project)
     truncate_settings = None
     if _remote_client:
+        remote_extra: dict = {}
+        if epistemic_tier is not None:
+            remote_extra["epistemic_tier"] = epistemic_tier
+        if evidence is not None:
+            remote_extra["evidence"] = evidence
         result = await _remote_client.op_save(
             user,
             title=title,
@@ -428,6 +433,7 @@ async def memory_save(
             group_key=group_key,
             helpful_experience_ids=helpful_experience_ids,
             outdated_experience_ids=outdated_experience_ids,
+            **remote_extra,
         )
     else:
         ctx = _app_context()

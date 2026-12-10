@@ -311,6 +311,7 @@ def evaluate_subsystem_statuses(
     retrieval: dict[str, Any],
     infra: dict[str, Any],
     scoring: dict[str, Any] | None = None,
+    quality_probes: dict[str, Any] | None = None,
 ) -> tuple[str, list[dict[str, str]]]:
     """Apply the subsystem health redlines to compute status lamps & alerts."""
     alerts: list[dict[str, str]] = []
@@ -481,8 +482,244 @@ def evaluate_subsystem_statuses(
         statuses.append(scoring_status)
         alerts.extend(scoring_alerts)
 
+    # 7. Data Quality Invariant Probes (optional for backward compatibility)
+    if quality_probes is not None:
+        qp_status, qp_alerts = evaluate_quality_probes(quality_probes)
+        statuses.append(qp_status)
+        alerts.extend(qp_alerts)
+
     overall = _worst_status(*statuses)
     return overall, alerts
+
+
+def evaluate_quality_probes(probes: dict[str, Any]) -> tuple[str, list[dict[str, str]]]:
+    """Evaluate 5 data-quality invariant probes and emit structured alerts."""
+    alerts: list[dict[str, str]] = []
+    status = "green"
+    reasons: list[str] = []
+
+    inflated_batches = int(probes.get("rule_batch_inflation_count", 0) or 0)
+    if inflated_batches >= 2:
+        status = _worst_status(status, "yellow")
+        msg = f"规则批量注水: 近7日 {inflated_batches} 次检索单批写入≥3张 implicit_rule"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
+    dup_neg_exps = int(probes.get("duplicate_negative_exps", 0) or 0)
+    if dup_neg_exps > 0:
+        status = _worst_status(status, "yellow")
+        msg = f"重复负反馈扣分: {dup_neg_exps} 张卡7日内被重复写入 implicit_negative"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
+    drift_exps = int(probes.get("counter_drift_exps", 0) or 0)
+    if drift_exps > 0:
+        status = _worst_status(status, "yellow")
+        msg = f"反馈账实漂移: {drift_exps} 张卡隐式计数与反馈表不一致"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
+    hollow_cards = int(probes.get("hollow_cards_7d", 0) or 0)
+    if hollow_cards > 0:
+        status = _worst_status(status, "yellow")
+        msg = f"低质空洞卡: 近7日新增 {hollow_cards} 张空/短方案或占位标题卡"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
+    noise_leaks = int(probes.get("noise_leakage_7d", 0) or 0)
+    if noise_leaks >= 5:
+        status = _worst_status(status, "yellow")
+        msg = f"噪声漏网: 近7日 {noise_leaks} 条长文本/系统前缀 Query 未被拦截且0采纳"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
+    probes["status"] = status
+    probes["reason"] = "；".join(reasons) if reasons else "5项数据不变式全部通过"
+    return status, alerts
+
+
+async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dict[str, Any]:
+    """Run read-only SQL invariant probes to detect silent data-quality degradation."""
+    probes: dict[str, Any] = {
+        "rule_batch_inflation_count": 0,
+        "duplicate_negative_exps": 0,
+        "counter_drift_exps": 0,
+        "hollow_cards_7d": 0,
+        "noise_leakage_7d": 0,
+        "samples": {},
+    }
+
+    # Probe 1: Rule batch inflation (single search_log_id writing >=3 implicit_rule rows)
+    try:
+        inf_rows = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT search_log_id::text, COUNT(*) AS cnt
+                    FROM experience_feedbacks
+                    WHERE source = 'implicit_rule'
+                      AND search_log_id IS NOT NULL
+                      AND created_at >= :since
+                    GROUP BY search_log_id
+                    HAVING COUNT(*) >= 3
+                    ORDER BY cnt DESC
+                    LIMIT 3
+                    """
+                ),
+                {"since": seven_days_ago},
+            )
+        ).fetchall()
+        cnt_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT COUNT(*) FROM (
+                        SELECT search_log_id
+                        FROM experience_feedbacks
+                        WHERE source = 'implicit_rule'
+                          AND search_log_id IS NOT NULL
+                          AND created_at >= :since
+                        GROUP BY search_log_id
+                        HAVING COUNT(*) >= 3
+                    ) t
+                    """
+                ),
+                {"since": seven_days_ago},
+            )
+        ).fetchone()
+        probes["rule_batch_inflation_count"] = int(cnt_row[0] or 0) if cnt_row else 0
+        if inf_rows:
+            probes["samples"]["rule_batch_inflation"] = [
+                {"search_log_id": r[0][:8], "batch_size": int(r[1])} for r in inf_rows
+            ]
+    except Exception as exc:
+        logger.debug("Probe rule_batch_inflation failed: %s", exc)
+
+    # Probe 2: Duplicate negative feedback in 7d (search_log_id IS NULL)
+    try:
+        dup_rows = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT experience_id::text, COUNT(*) AS cnt
+                    FROM experience_feedbacks
+                    WHERE rating <= 2
+                      AND search_log_id IS NULL
+                      AND created_at >= :since
+                    GROUP BY experience_id, source
+                    HAVING COUNT(*) > 1
+                    ORDER BY cnt DESC
+                    LIMIT 3
+                    """
+                ),
+                {"since": seven_days_ago},
+            )
+        ).fetchall()
+        cnt_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT COUNT(*) FROM (
+                        SELECT experience_id
+                        FROM experience_feedbacks
+                        WHERE rating <= 2
+                          AND search_log_id IS NULL
+                          AND created_at >= :since
+                        GROUP BY experience_id, source
+                        HAVING COUNT(*) > 1
+                    ) t
+                    """
+                ),
+                {"since": seven_days_ago},
+            )
+        ).fetchone()
+        probes["duplicate_negative_exps"] = int(cnt_row[0] or 0) if cnt_row else 0
+        if dup_rows:
+            probes["samples"]["duplicate_negative"] = [
+                {"experience_id": r[0][:8], "count": int(r[1])} for r in dup_rows
+            ]
+    except Exception as exc:
+        logger.debug("Probe duplicate_negative failed: %s", exc)
+
+    # Probe 3: Counter drift between experiences and experience_feedbacks
+    try:
+        drift_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    WITH fb_agg AS (
+                        SELECT
+                            experience_id,
+                            COUNT(*) FILTER (WHERE source LIKE 'implicit%' AND rating >= 4) AS fb_pos,
+                            COUNT(*) FILTER (WHERE source LIKE 'implicit%' AND rating <= 2) AS fb_neg
+                        FROM experience_feedbacks
+                        GROUP BY experience_id
+                    )
+                    SELECT COUNT(*)
+                    FROM experiences e
+                    LEFT JOIN fb_agg f ON e.id = f.experience_id
+                    WHERE e.is_deleted = false
+                      AND (
+                          COALESCE(e.implicit_positive_count, 0) != COALESCE(f.fb_pos, 0)
+                          OR COALESCE(e.implicit_negative_count, 0) != COALESCE(f.fb_neg, 0)
+                      )
+                    """
+                )
+            )
+        ).fetchone()
+        probes["counter_drift_exps"] = int(drift_row[0] or 0) if drift_row else 0
+    except Exception as exc:
+        logger.debug("Probe counter_drift failed: %s", exc)
+
+    # Probe 4: Hollow / placeholder cards created in last 7d
+    try:
+        hollow_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT COUNT(*)
+                    FROM experiences
+                    WHERE is_deleted = false
+                      AND created_at >= :since
+                      AND (
+                          char_length(trim(COALESCE(title, ''))) < 5
+                          OR title ~* '^Draft [0-9a-f]{6,}'
+                          OR char_length(trim(COALESCE(solution, ''))) < 15
+                      )
+                    """
+                ),
+                {"since": seven_days_ago},
+            )
+        ).fetchone()
+        probes["hollow_cards_7d"] = int(hollow_row[0] or 0) if hollow_row else 0
+    except Exception as exc:
+        logger.debug("Probe hollow_cards failed: %s", exc)
+
+    # Probe 5: Noise query leakage (system prefix or >300 chars unflagged & unused)
+    try:
+        leak_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT COUNT(*)
+                    FROM search_logs
+                    WHERE created_at >= :since
+                      AND is_noise IS NOT TRUE
+                      AND was_used IS NOT TRUE
+                      AND (
+                          query LIKE '[工作区锁定:%'
+                          OR char_length(query) > 300
+                      )
+                    """
+                ),
+                {"since": seven_days_ago},
+            )
+        ).fetchone()
+        probes["noise_leakage_7d"] = int(leak_row[0] or 0) if leak_row else 0
+    except Exception as exc:
+        logger.debug("Probe noise_leakage failed: %s", exc)
+
+    return probes
 
 
 async def _fetch_daemon_status(url: str = DEFAULT_DAEMON_STATUS_URL) -> dict[str, Any]:
@@ -557,6 +794,7 @@ async def get_observability_overview(
     contradicted_7d = 0
     pending_eval_buffer = 0
     implicit_feedback_3wd = 0
+    quality_probes: dict[str, Any] = {}
     feedback_stats: dict[str, int] = {
         "explicit_total": 0,
         "implicit_total": 0,
@@ -813,6 +1051,9 @@ async def get_observability_overview(
             except Exception as usage_exc:
                 logger.debug("LLM usage ledger query skipped: %s", usage_exc)
 
+            # 7. Data quality invariant probes
+            quality_probes = await _collect_quality_probes(session, seven_days_ago)
+
     except Exception as exc:
         logger.warning("Observability DB query failed: %s", exc)
         pg_status = "down"
@@ -969,6 +1210,7 @@ async def get_observability_overview(
         retrieval=retrieval,
         infra=infra,
         scoring=scoring,
+        quality_probes=quality_probes,
     )
 
     return {
@@ -977,6 +1219,7 @@ async def get_observability_overview(
         "overall_status": overall_status,
         "alerts": alerts,
         "llm_usage": llm_usage_stats,
+        "quality_probes": quality_probes,
         "subsystems": {
             "ingestion": ingestion,
             "maintenance": maintenance,
@@ -1106,6 +1349,13 @@ def format_ops_digest(
         if s_status != "green" and scoring.get("reason"):
             scoring_line += f" | {scoring['reason']}"
         lines.append(scoring_line)
+
+    qp = overview.get("quality_probes") or {}
+    if qp:
+        qp_status = qp.get("status", "green")
+        qp_reason = qp.get("reason", "5项数据不变式全部通过")
+        lines.append(f"质检: {_LAMP_ICON.get(qp_status, '⚪')} {qp_reason}")
+
     if alerts:
         top_alerts = "；".join(str(a.get("message", "")) for a in alerts[:3])
         lines.append(f"异常: {top_alerts}")

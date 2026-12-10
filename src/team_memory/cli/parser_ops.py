@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 from team_memory.cli.commands.admin import cmd_dream, cmd_status
@@ -16,6 +17,7 @@ from team_memory.cli.commands.daemon import (
     cmd_server_migrate,
     cmd_server_up,
 )
+from team_memory.cli.commands.digest import cmd_digest_source
 from team_memory.cli.commands.eval import cmd_eval, cmd_ops_digest, cmd_verify_staleness
 
 
@@ -404,3 +406,55 @@ def register_ops_subparsers(sub: argparse._SubParsersAction) -> None:
         help="Output machine-readable JSON report",
     )
     p_stale.set_defaults(func=cmd_verify_staleness)
+
+    # ── digest-source ───────────────────────────────────────────
+    p_ds = sub.add_parser(
+        "digest-source",
+        help="Export structured TeamMemory materials for human knowledge distillation / 导出面向开发者的知识提炼素材包",
+    )
+    p_ds.add_argument(
+        "--mode",
+        choices=["full", "incremental", "topic"],
+        default="incremental",
+        help="Export mode: full (cold start), incremental (watermark), or topic (single topic)",
+    )
+    p_ds.add_argument(
+        "--topics-file",
+        default=os.environ.get("TM_DIGEST_TOPICS_FILE", "topics.yaml"),
+        help="Path to declarative topics.yaml configuration (or set TM_DIGEST_TOPICS_FILE)",
+    )
+    p_ds.add_argument(
+        "--since",
+        default=None,
+        help="Explicit ISO-8601 watermark timestamp (overrides .state.json in incremental mode)",
+    )
+    p_ds.add_argument(
+        "--topic",
+        default=None,
+        help="Target topic slug (required when --mode topic)",
+    )
+    p_ds.add_argument(
+        "--blind-spot-days",
+        type=int,
+        default=None,
+        help="Lookback window in days for search_logs blind-spot analysis",
+    )
+    p_ds.add_argument(
+        "--max-per-topic",
+        type=int,
+        default=None,
+        help="Maximum experiences exported per topic (sorted by worthiness)",
+    )
+    p_ds.add_argument(
+        "--max-chars",
+        type=int,
+        default=1200,
+        help="Maximum characters per description/solution field (default: 1200)",
+    )
+    p_ds.add_argument(
+        "--output",
+        "-o",
+        default=None,
+        help="Output JSON file path (prints to stdout if omitted)",
+    )
+    p_ds.set_defaults(func=cmd_digest_source)

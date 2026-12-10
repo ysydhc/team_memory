@@ -46,6 +46,12 @@ _TECH_CLI_RE = re.compile(r"(?<![a-zA-Z0-9_-])tm-cli\s+[a-zA-Z0-9_-]+", re.IGNOR
 _TECH_FLAG_RE = re.compile(r"(?<![a-zA-Z0-9_])--[a-zA-Z0-9_-]{3,}(?![a-zA-Z0-9_-])", re.IGNORECASE)
 _TECH_SNAKE_RE = re.compile(r"(?<![a-zA-Z0-9_])[a-zA-Z_][a-zA-Z0-9_]*_[a-zA-Z0-9_]+(?![a-zA-Z0-9_])")
 _TECH_CAMEL_RE = re.compile(r"(?<![a-zA-Z0-9_])[a-zA-Z]+[a-z0-9]+[A-Z][a-zA-Z0-9]*(?![a-zA-Z0-9_])")
+# Product/brand PascalCase nouns that are too broad as standalone strong-rule triggers
+_GENERIC_CAMEL_STOPWORDS: frozenset[str] = frozenset({
+    "phonepilot", "teammemory", "autodream", "applovin", "tradplus",
+    "topon", "antigravity", "bytedance", "openharness", "postgresql",
+    "pgvector", "fastmcp", "github", "gitlab", "android", "xcode",
+})
 _ASCII_TOKEN_RE = re.compile(r"[a-zA-Z0-9_-]{3,}")
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 _CJK_STOPWORDS_SORTED: tuple[str, ...] = tuple(
@@ -68,7 +74,12 @@ def _extract_high_specificity_tokens(title: str) -> list[str]:
     for regex in (_TECH_SNAKE_RE, _TECH_CAMEL_RE):
         for m in regex.finditer(title):
             tok = m.group(0).lower().strip("_")
-            if len(tok) >= 6 and tok not in _ADOPTION_STOPWORDS and tok not in seen:
+            if (
+                len(tok) >= 6
+                and tok not in _ADOPTION_STOPWORDS
+                and tok not in _GENERIC_CAMEL_STOPWORDS
+                and tok not in seen
+            ):
                 seen.add(tok)
                 tokens.append(tok)
 
@@ -151,15 +162,27 @@ class AdoptionResult(tuple):
 
     Subclasses tuple to remain 100% backward compatible with
     `was_used, matched_ids = evaluate(...)` while exposing
-    `is_strong` and `strength_reason`.
+    `is_strong`, `strong_matched_ids`, `strong_score`, and `strength_reason`.
     """
     _is_strong: bool = False
     _strength_reason: str = ""
+    _strong_matched_ids: list[str] = []
+    _strong_score: float = 1.0
 
-    def __new__(cls, was_used: bool, matched_ids: list[str], is_strong: bool = False, reason: str = ""):
+    def __new__(
+        cls,
+        was_used: bool,
+        matched_ids: list[str],
+        is_strong: bool = False,
+        reason: str = "",
+        strong_matched_ids: list[str] | None = None,
+        strong_score: float = 1.0,
+    ):
         inst = super().__new__(cls, (was_used, matched_ids))
         inst._is_strong = is_strong
         inst._strength_reason = reason
+        inst._strong_matched_ids = list(strong_matched_ids) if strong_matched_ids else []
+        inst._strong_score = float(strong_score)
         return inst
 
     @property
@@ -177,6 +200,14 @@ class AdoptionResult(tuple):
     @property
     def strength_reason(self) -> str:
         return self._strength_reason
+
+    @property
+    def strong_matched_ids(self) -> list[str]:
+        return self._strong_matched_ids
+
+    @property
+    def strong_score(self) -> float:
+        return self._strong_score
 
 
 def evaluate_rule_based_adoption(
@@ -231,14 +262,20 @@ def evaluate_rule_based_adoption(
 
     matched_ids: list[str] = []
     seen_ids: set[str] = set()
+    strong_matched_ids: list[str] = []
+    seen_strong_ids: set[str] = set()
     strong_matched = False
     strong_reason = ""
+    has_explicit_strong = False
 
-    def _mark_matched(exp_id_val: str, title_val: str) -> None:
+    def _mark_matched(exp_id_val: str, title_val: str, *, is_strong_item: bool = False) -> None:
         ident = exp_id_val or title_val or "matched"
         if ident not in seen_ids:
             seen_ids.add(ident)
             matched_ids.append(ident)
+        if is_strong_item and exp_id_val and exp_id_val not in seen_strong_ids:
+            seen_strong_ids.add(exp_id_val)
+            strong_matched_ids.append(exp_id_val)
 
     for r in results:
         if not isinstance(r, dict):
@@ -254,8 +291,9 @@ def evaluate_rule_based_adoption(
                 len(g_id) >= 8 and (g_id in exp_id_lower or exp_id_lower.startswith(g_id))
                 for g_id in get_target_ids
             ):
-                _mark_matched(exp_id, title)
+                _mark_matched(exp_id, title, is_strong_item=True)
                 strong_matched = True
+                has_explicit_strong = True
                 strong_reason = f"memory_get_tool:{exp_id}"
                 continue
 
@@ -263,17 +301,19 @@ def evaluate_rule_based_adoption(
         if exp_id:
             exp_id_lower = exp_id.lower()
             if exp_id_lower in haystack_lower or (len(exp_id_lower) >= 8 and exp_id_lower[:8] in haystack_lower):
-                _mark_matched(exp_id, title)
+                _mark_matched(exp_id, title, is_strong_item=True)
                 strong_matched = True
+                has_explicit_strong = True
                 strong_reason = f"explicit_id_or_uri:{exp_id}"
                 continue
 
         # Rule 2: High-specificity technical token match from title
         tech_tokens = _extract_high_specificity_tokens(title)
         if any(tok in haystack_lower for tok in tech_tokens):
-            _mark_matched(exp_id, title)
+            _mark_matched(exp_id, title, is_strong_item=True)
             strong_matched = True
-            strong_reason = f"high_specificity_tokens:{tech_tokens}"
+            if not strong_reason:
+                strong_reason = f"high_specificity_tokens:{tech_tokens}"
             continue
 
         # Rule 3: Multi-keyword conceptual match from title & tags
@@ -297,7 +337,15 @@ def evaluate_rule_based_adoption(
         ):
             _mark_matched(exp_id, title)
 
-    return AdoptionResult(bool(matched_ids), matched_ids, is_strong=strong_matched, reason=strong_reason)
+    strong_score = 1.0 if has_explicit_strong else 0.85
+    return AdoptionResult(
+        bool(matched_ids),
+        matched_ids,
+        is_strong=strong_matched,
+        reason=strong_reason,
+        strong_matched_ids=strong_matched_ids,
+        strong_score=strong_score,
+    )
 
 
 class SearchLogWriter:

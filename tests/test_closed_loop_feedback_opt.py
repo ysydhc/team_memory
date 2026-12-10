@@ -41,7 +41,7 @@ class TestP12PreInvocationNoiseFilter:
             "",
             "???",
             "。。。\n",
-            "/Users/yeshouyou/Work/agent/team_doc/src/main.py",
+            "/Users/dev/Work/agent/team_doc/src/main.py",
             "src/team_memory/server.py",
             "cd /path/to/project && git status",
         ]
@@ -375,3 +375,89 @@ class TestEmptyGhostCardGuards:
         res3 = await op_draft_publish("admin", service=mock_service, draft_id=mock_service.get_by_id.return_value["id"])
         assert res3["error"] is True
         assert res3["code"] == "validation_error"
+
+
+class TestWritebackQualityHardening:
+    """Verify isolation of strong_matched_ids, generic CamelCase filtering, and negative caps."""
+
+    def test_strong_matched_ids_excludes_rule3_conceptual_matches(self) -> None:
+        exp_strong = str(uuid.uuid4())
+        exp_weak = str(uuid.uuid4())
+        results = [
+            {
+                "id": exp_strong,
+                "title": "Fix search_log_writer.py attribution bug",
+                "tags": ["search"],
+            },
+            {
+                "id": exp_weak,
+                "title": "页面布局与自动化重构规范",
+                "tags": ["layout"],
+            },
+        ]
+        response = "我们修复了 search_log_writer.py 中的问题，同时调整了页面布局和自动化。"
+        res = evaluate_rule_based_adoption(results, response)
+        assert res.was_used is True
+        assert res.is_strong is True
+        assert exp_strong in res.matched_exp_ids
+        assert exp_weak in res.matched_exp_ids
+        assert res.strong_matched_ids == [exp_strong]
+        assert res.strong_score == 0.85
+
+    def test_generic_product_camelcase_does_not_trigger_strong_rule(self) -> None:
+        exp_id = str(uuid.uuid4())
+        results = [
+            {
+                "id": exp_id,
+                "title": "PhonePilot 五分区文档体系",
+                "tags": ["docs"],
+            }
+        ]
+        response = "这个 PhonePilot 页面布局不太合理，需要调整。"
+        res = evaluate_rule_based_adoption(results, response)
+        assert res.is_strong is False
+        assert res.strong_matched_ids == []
+
+    def test_negative_feedback_caps_tightened_to_one(self) -> None:
+        from team_memory.services.analysis.implicit_feedback import (
+            NEGATIVE_DAILY_CAP,
+            NEGATIVE_WEEKLY_CAP,
+        )
+
+        assert NEGATIVE_DAILY_CAP == 1
+        assert NEGATIVE_WEEKLY_CAP == 1
+
+
+class TestQualityProbes:
+    """Verify data-quality invariant probes in observability."""
+
+    def test_evaluate_quality_probes_all_green(self) -> None:
+        from team_memory.services.analysis.observability import evaluate_quality_probes
+
+        probes = {
+            "rule_batch_inflation_count": 0,
+            "duplicate_negative_exps": 0,
+            "counter_drift_exps": 0,
+            "hollow_cards_7d": 0,
+            "noise_leakage_7d": 2,
+        }
+        status, alerts = evaluate_quality_probes(probes)
+        assert status == "green"
+        assert alerts == []
+        assert "全部通过" in probes["reason"]
+
+    def test_evaluate_quality_probes_flags_anomalies(self) -> None:
+        from team_memory.services.analysis.observability import evaluate_quality_probes
+
+        probes = {
+            "rule_batch_inflation_count": 3,
+            "duplicate_negative_exps": 2,
+            "counter_drift_exps": 1,
+            "hollow_cards_7d": 4,
+            "noise_leakage_7d": 10,
+        }
+        status, alerts = evaluate_quality_probes(probes)
+        assert status == "yellow"
+        assert len(alerts) == 5
+
+

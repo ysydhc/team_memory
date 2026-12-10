@@ -55,6 +55,8 @@ class McpSaveRequest(BaseModel):
     experience_type: str | None = None
     project: str | None = None
     group_key: str | None = None
+    epistemic_tier: str | None = None
+    evidence: str | None = None
     helpful_experience_ids: list[str] | None = None
     outdated_experience_ids: list[str] | None = None
 
@@ -118,6 +120,11 @@ async def mcp_save(
     uid = user.name
     try:
         ctx = get_context()
+        save_extra: dict[str, str] = {}
+        if body.epistemic_tier is not None:
+            save_extra["epistemic_tier"] = body.epistemic_tier
+        if body.evidence is not None:
+            save_extra["evidence"] = body.evidence
         result = await memory_operations.op_save(
             uid,
             service=ctx.service,
@@ -135,6 +142,7 @@ async def mcp_save(
             group_key=body.group_key,
             helpful_experience_ids=body.helpful_experience_ids,
             outdated_experience_ids=body.outdated_experience_ids,
+            **save_extra,
         )
         return _json_response(result, user=uid, tool_name="save")
     except HTTPException:

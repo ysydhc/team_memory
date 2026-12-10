@@ -39,10 +39,9 @@ def test_embedding_text_overview_only() -> None:
 def test_embedding_text_solution_fills_remaining() -> None:
     """Short overview + solution_doc together fill up to budget."""
     ov = "A" * 300
-    sol = "B" * 2000
+    sol = "B" * (EMBEDDING_CONTENT_BUDGET + 600)
     text = _embedding_text_for_archive("T", overview=ov, solution_doc=sol)
     assert ov in text
-    # remaining budget = 1000 - 300 = 700
     expected_sol_len = EMBEDDING_CONTENT_BUDGET - 300
     assert "B" * expected_sol_len in text
     assert "B" * (expected_sol_len + 1) not in text
@@ -50,10 +49,29 @@ def test_embedding_text_solution_fills_remaining() -> None:
 
 def test_embedding_text_no_overview_uses_solution() -> None:
     """No overview at all → solution_doc[:budget] used."""
-    sol = "S" * 2000
+    sol = "S" * (EMBEDDING_CONTENT_BUDGET + 600)
     text = _embedding_text_for_archive("T", solution_doc=sol)
     assert "S" * EMBEDDING_CONTENT_BUDGET in text
     assert "S" * (EMBEDDING_CONTENT_BUDGET + 1) not in text
+
+
+def test_embedding_text_hoists_l2_code_anchors_past_budget() -> None:
+    """Code anchors deep in solution_doc are hoisted even when overview exhausts budget."""
+    long_ov = "架构设计背景说明。" * 400  # > EMBEDDING_CONTENT_BUDGET chars
+    deep_sol = (
+        "前置说明段落。\n" * 200
+        + "核心改动文件 `src/team_memory/web/routes/mcp_compat.py` 与符号 "
+        "`ArchiveService.archive_upsert`，关联提交 commit f52be3db9a12。"
+    )
+    text = _embedding_text_for_archive(
+        "归档向量锚点提权",
+        value_summary="解决长归档截断丢失深层代码路径与类名的问题",
+        overview=long_ov,
+        solution_doc=deep_sol,
+    )
+    assert "files: src/team_memory/web/routes/mcp_compat.py" in text
+    assert "ArchiveService.archive_upsert" in text
+    assert "commit: f52be3db9a12" in text
 
 
 def test_embedding_text_empty_both() -> None:
