@@ -51,7 +51,7 @@ export function MemoriesPage({ initialView = "experiences", onOpenDrawer }: Memo
   const [newSolution, setNewSolution] = useState("");
   const [newTags, setNewTags] = useState("");
   const [newPmContent, setNewPmContent] = useState("");
-  const [newPmKind, setNewPmKind] = useState<"static" | "dynamic">("static");
+  const [newPmKind, setNewPmKind] = useState<"static" | "dynamic" | "counterbalance">("static");
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState("");
 
@@ -490,8 +490,20 @@ export function MemoriesPage({ initialView = "experiences", onOpenDrawer }: Memo
               >
                 <div onClick={() => onOpenDrawer({ kind: "personal", item: pm })}>
                   <div className="flex items-center justify-between gap-2">
-                    <Badge tone={pm.profile_kind === "static" ? "purple" : "blue"}>
-                      {pm.profile_kind === "static" ? "Static 长期偏好" : "Dynamic 近期上下文"}
+                    <Badge
+                      tone={
+                        pm.profile_kind === "counterbalance"
+                          ? "yellow"
+                          : pm.profile_kind === "dynamic"
+                            ? "blue"
+                            : "purple"
+                      }
+                    >
+                      {pm.profile_kind === "counterbalance"
+                        ? "Watchout 副驾制衡"
+                        : pm.profile_kind === "dynamic"
+                          ? "Dynamic 近期重心"
+                          : "Static 长期偏好"}
                     </Badge>
                     <span className="text-[11px] text-zinc-400">
                       {formatRelativeTime(pm.updated_at)}
@@ -523,8 +535,8 @@ export function MemoriesPage({ initialView = "experiences", onOpenDrawer }: Memo
             <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3">
               {view === "personal" ? (
                 <>
-                  <div className="flex gap-2">
-                    {(["static", "dynamic"] as const).map((k) => (
+                  <div className="flex flex-wrap gap-2">
+                    {(["static", "dynamic", "counterbalance"] as const).map((k) => (
                       <Button
                         key={k}
                         type="button"
@@ -532,7 +544,11 @@ export function MemoriesPage({ initialView = "experiences", onOpenDrawer }: Memo
                         variant={newPmKind === k ? "primary" : "secondary"}
                         onClick={() => setNewPmKind(k)}
                       >
-                        {k === "static" ? "Static 长期偏好" : "Dynamic 近期上下文"}
+                        {k === "counterbalance"
+                          ? "Watchout 副驾制衡"
+                          : k === "dynamic"
+                            ? "Dynamic 近期重心"
+                            : "Static 长期偏好"}
                       </Button>
                     ))}
                   </div>

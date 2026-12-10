@@ -53,19 +53,29 @@ async def _try_extract_and_save_personal_memory(
         n_dynamic = 0
         for item in items:
             pk = item.get("profile_kind")
-            if pk not in ("static", "dynamic"):
+            if pk not in ("static", "dynamic", "counterbalance"):
                 pk = "dynamic" if item.get("scope") == "context" else "static"
             if pk == "dynamic":
                 n_dynamic += 1
             else:
                 n_static += 1
-            await pm_svc.write(
-                user_id=user,
-                content=item["content"],
-                scope=item.get("scope") or "generic",
-                context_hint=item.get("context_hint"),
-                profile_kind=pk,
-            )
+            try:
+                await pm_svc.write(
+                    user_id=user,
+                    content=item["content"],
+                    scope=item.get("scope") or "generic",
+                    context_hint=item.get("context_hint"),
+                    profile_kind=pk,
+                    auto_extract=True,
+                )
+            except TypeError:
+                await pm_svc.write(
+                    user_id=user,
+                    content=item["content"],
+                    scope=item.get("scope") or "generic",
+                    context_hint=item.get("context_hint"),
+                    profile_kind=pk,
+                )
         logger.info(
             "personal_memory: saved %d item(s) for user=%s (static=%d dynamic=%d)",
             len(items),

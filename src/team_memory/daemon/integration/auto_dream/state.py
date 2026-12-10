@@ -76,6 +76,41 @@ Rules:
   "tags": ["playbook", "auto-dream", ...]
 }"""
 
+_PERSONA_CONSOLIDATE_SYSTEM_PROMPT = """\
+你是 TeamMemory AutoDream 的个人画像聚类压缩引擎。
+输入是一组语义相近或同主题的用户偏好记录（可能跨 coding/debugging/research/writing/general），请你做出决策：
+1. "MERGE"：若多条记录表达同一核心习惯或互补侧面，合并提炼为 1 条高密度、去业务名词的独立准则
+   （中文 <= 68 字，禁止用分号堆砌超过 2 个子句）。
+2. "KEEP_SEPARATE"：若各条记录实际上针对完全独立的不同维度，保持不合并。
+
+只输出合法 JSON：
+{
+  "action": "MERGE" | "KEEP_SEPARATE",
+  "reason": "简短原因",
+  "merged_content": "<合并后的单句高密度原则，<=68字>",
+  "persona": "coding" | "debugging" | "research" | "writing" | "general"
+}"""
+
+_COUNTERBALANCE_SYSTEM_PROMPT = """\
+你是 TeamMemory 的副驾制衡（Copilot Counterbalance）设计器。
+给定用户的核心高频工程偏好（static memories），识别这些强惯性在极端情况下可能引发的“过冲风险”
+（如：追求彻底重构导致改动爆炸半径过大、偏好自动化封装导致黑盒难排障、追求重型实测导致预研过慢、
+偏好高密图表导致简单问答过度复杂化）。
+请提炼 3~4 条低频高价值的「反向制衡护栏（counterbalance）」，每条 <= 72 字，
+格式为「当出现 <具体过冲苗头> 时，主动提醒 <温和、可执行的最小收敛动作>」，严禁空洞说教。
+
+只输出合法 JSON：
+{
+  "watchouts": [
+    {
+      "content": "当单次改动跨越多个模块或出现顺手大重构苗头时，主动提醒拆分为可独立回滚的最小闭环",
+      "persona": "coding",
+      "priority": 80,
+      "context_hint": "重构 架构 大改 跨模块 边界"
+    }
+  ]
+}"""
+
 
 def _pkg():
     return sys.modules.get("team_memory.daemon.integration.auto_dream")
