@@ -92,6 +92,68 @@ def _should_prune_from_response_buffer(response_text: str, tool_obs: list[dict] 
     return False
 
 
+_MAX_BUFFERED_SESSIONS = 500
+
+
+def _result_ids_signature(result_ids: list[Any] | None) -> str:
+    """Compute a stable signature for a list of recalled experience IDs/dicts."""
+    if not result_ids:
+        return ""
+    ids: list[str] = []
+    for item in result_ids:
+        if isinstance(item, dict):
+            eid = str(item.get("id") or "").strip()
+        else:
+            eid = str(item or "").strip()
+        if eid:
+            ids.append(eid)
+    if not ids:
+        return ""
+    return ",".join(sorted(set(ids)))
+
+
+def _should_buffer_for_attribution(
+    app: Any,
+    conversation_id: str | None,
+    query: str | None,
+    result_ids: list[Any] | None,
+) -> tuple[bool, str]:
+    """Zero-loss gate before enqueueing into response_buffer.
+
+    Skips:
+      1. Empty result_ids (nothing to attribute).
+      2. High-confidence noise queries (never burn LLM tokens on noise).
+      3. Duplicate (conversation_id, result_id_set) already buffered in this session
+         (avoids re-judging identical recalled cards across multi-turn conversations).
+    """
+    sig = _result_ids_signature(result_ids)
+    if not sig:
+        return False, "empty_results"
+
+    from team_memory.daemon.refinement.query_noise import classify_noise_rule
+
+    if query and query != "(mcp recall)" and classify_noise_rule(query) is not None:
+        return False, "noise_query"
+
+    if conversation_id:
+        state = getattr(app, "state", None)
+        if state is not None:
+            cache: dict[str, set[str]] | None = getattr(state, "buffered_session_signatures", None)
+            if cache is None:
+                cache = {}
+                state.buffered_session_signatures = cache
+            seen = cache.get(conversation_id)
+            if seen is not None and sig in seen:
+                return False, "session_dedup"
+            if len(cache) >= _MAX_BUFFERED_SESSIONS and conversation_id not in cache:
+                # Evict oldest entry to keep memory bounded
+                oldest_key = next(iter(cache))
+                cache.pop(oldest_key, None)
+            cache.setdefault(conversation_id, set()).add(sig)
+
+    return True, "ok"
+
+
 _MAX_IMPLICIT_RULE_PER_SEARCH = 2
 
 
@@ -344,12 +406,25 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                             str(recent_log["id"])[:8],
                         )
                     else:
-                        await response_buffer.add(
-                            query=recent_log["query"],
-                            agent_response=response_text[:10000],
-                            result_ids=recent_log["result_ids"],
-                            search_log_id=recent_log["id"],
+                        allow_buf, skip_reason = _should_buffer_for_attribution(
+                            app,
+                            payload.conversation_id,
+                            recent_log.get("query"),
+                            recent_log.get("result_ids"),
                         )
+                        if allow_buf:
+                            await response_buffer.add(
+                                query=recent_log["query"],
+                                agent_response=response_text[:10000],
+                                result_ids=recent_log["result_ids"],
+                                search_log_id=recent_log["id"],
+                            )
+                        else:
+                            logger.info(
+                                "[P0-1] Skipped response_buffer for search_log %s (%s)",
+                                str(recent_log["id"])[:8],
+                                skip_reason,
+                            )
 
                 # --- Always scan for unjudged MCP recall logs in this turn's window ---
                 # MCP recalls (agent-invoked memory_recall) are logged by the server
@@ -416,18 +491,31 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                             str(mcp_log["id"])[:8],
                         )
                     elif not await response_buffer.has_search_log(mcp_log["id"]):
-                        await response_buffer.add(
-                            query=mcp_log["query"] or "(mcp recall)",
-                            agent_response=response_text[:10000],
-                            result_ids=mcp_log["result_ids"],
-                            search_log_id=mcp_log["id"],
+                        allow_buf, skip_reason = _should_buffer_for_attribution(
+                            app,
+                            payload.conversation_id,
+                            mcp_log.get("query"),
+                            mcp_log.get("result_ids"),
                         )
-                        logger.info(
-                            "[EVAL]  buffered MCP search_log %s (window %s~%s)",
-                            mcp_log["id"][:8],
-                            t_start.strftime("%H:%M:%S"),
-                            t_end.strftime("%H:%M:%S"),
-                        )
+                        if allow_buf:
+                            await response_buffer.add(
+                                query=mcp_log["query"] or "(mcp recall)",
+                                agent_response=response_text[:10000],
+                                result_ids=mcp_log["result_ids"],
+                                search_log_id=mcp_log["id"],
+                            )
+                            logger.info(
+                                "[EVAL]  buffered MCP search_log %s (window %s~%s)",
+                                mcp_log["id"][:8],
+                                t_start.strftime("%H:%M:%S"),
+                                t_end.strftime("%H:%M:%S"),
+                            )
+                        else:
+                            logger.info(
+                                "[P0-1] Skipped response_buffer for MCP search_log %s (%s)",
+                                str(mcp_log["id"])[:8],
+                                skip_reason,
+                            )
 
                 # Process MCP recall calls registered by PostToolUse hooks
                 mcp_calls = (cached_search or {}).get("mcp_calls", [])
@@ -466,16 +554,29 @@ async def hook_after_response(request: Request) -> dict[str, Any]:
                             str(mcp["search_log_id"])[:8],
                         )
                     elif not await response_buffer.has_search_log(mcp["search_log_id"]):
-                        await response_buffer.add(
-                            query=mcp.get("tool_name", "memory_recall"),
-                            agent_response=response_text[:10000],
-                            result_ids=mcp.get("result_ids", []),
-                            search_log_id=mcp["search_log_id"],
+                        allow_buf, skip_reason = _should_buffer_for_attribution(
+                            app,
+                            payload.conversation_id,
+                            mcp.get("query") or mcp.get("tool_name"),
+                            mcp.get("result_ids", []),
                         )
-                        logger.info(
-                            "[EVAL]  buffered cached MCP search_log %s for faithfulness",
-                            str(mcp["search_log_id"])[:8],
-                        )
+                        if allow_buf:
+                            await response_buffer.add(
+                                query=mcp.get("tool_name", "memory_recall"),
+                                agent_response=response_text[:10000],
+                                result_ids=mcp.get("result_ids", []),
+                                search_log_id=mcp["search_log_id"],
+                            )
+                            logger.info(
+                                "[EVAL]  buffered cached MCP search_log %s",
+                                str(mcp["search_log_id"])[:8],
+                            )
+                        else:
+                            logger.info(
+                                "[P0-1] Skipped response_buffer for cached MCP search_log %s (%s)",
+                                str(mcp["search_log_id"])[:8],
+                                skip_reason,
+                            )
 
                 # Check if batch threshold reached — wake persistent async worker
                 if await response_buffer.should_batch():

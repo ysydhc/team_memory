@@ -273,13 +273,14 @@ async def build_golden_set_from_db(
 ) -> dict[str, Any]:
     """Sample 30-50 high-value real queries from search_logs stratified by project."""
     async with get_session(db_url) as session:
-        # 1. Active searchable experience metadata lookup (exclude deleted, expired, promoted)
+        # 1. Active searchable experience metadata lookup (published + promoted only; never drafts)
         exp_rows = (
             await session.execute(
                 sa_text(
                     "SELECT id::text, title, project, exp_status, tags "
                     "FROM experiences "
-                    "WHERE is_deleted = false AND valid_until IS NULL AND exp_status != 'promoted'"
+                    "WHERE is_deleted = false AND valid_until IS NULL "
+                    "AND exp_status IN ('published', 'promoted')"
                 )
             )
         ).fetchall()
@@ -693,6 +694,7 @@ async def run_ablation_eval(
                     min_similarity=0.35,
                     project=project,
                     source="eval",
+                    include_promoted=True,
                     fallback_projects=["*"] if project not in (None, "*", "all") else None,
                 )
                 t0 = time.monotonic()

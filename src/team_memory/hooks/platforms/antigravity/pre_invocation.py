@@ -43,11 +43,17 @@ _NOISE_PREFIXES = (
     "review the conversation above and update the skill library",
     "review the conversation above and consider saving to memory",
     "[note: model was just switched",
+    "[工作区锁定:",
     "comments on artifact uri:",
     "the following is the codex agent history",
     "the following is a summary of the conversation history",
     "ugate token:",
     "eyj0exaioijkv1qilcjalgc",
+    "traceback (most recent call last):",
+    "sdk-fast-check failed on ",
+    "diff --git ",
+    "当前所有工具调用均被",
+    "ios clang syntax check failed",
     "/compact",
     "/clear",
     "/reset",
@@ -55,6 +61,15 @@ _NOISE_PREFIXES = (
     "/exit",
     "/quit",
     "/help",
+)
+
+_PYTEST_SESSION_HEADER_RE = re.compile(r"^={3,}\s*test session starts\b", re.IGNORECASE)
+_META_SESSION_RE = re.compile(
+    r"^(本会话|当前会话|这次会话|本次会话)(做了什么|还有哪些|还要哪些|有哪些|未完成|完成了什么|工作总结|总结)",
+)
+_BARE_PROJECT_OR_TICKET_RE = re.compile(
+    r"^(?:[a-z][a-z0-9_-]{1,30}|[a-z][a-z0-9_-]{1,20}-\d{2,6}(?:\s+[a-z][a-z0-9_-]{1,30})?)$",
+    re.IGNORECASE,
 )
 
 
@@ -79,6 +94,15 @@ def is_noise_prompt(prompt: str) -> bool:
     # Meta prompts & system injections that don't need recall
     lower_cleaned = cleaned.lower()
     if any(lower_cleaned.startswith(p) for p in _NOISE_PREFIXES):
+        return True
+
+    if _PYTEST_SESSION_HEADER_RE.match(cleaned):
+        return True
+
+    if len(cleaned) <= 60 and _META_SESSION_RE.match(cleaned):
+        return True
+
+    if _BARE_PROJECT_OR_TICKET_RE.match(cleaned) and ("_" in cleaned or "-" in cleaned):
         return True
 
     # Pure single file path or token without natural query

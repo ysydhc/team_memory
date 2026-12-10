@@ -577,6 +577,10 @@ class RefinementWorker:
         title: str = draft.get("title", f"Draft {draft_id[:8]}")
         conversation_id: str = draft.get("conversation_id", "")
 
+        if not content.strip():
+            logger.info("Skipping empty draft %s (no content to refine)", draft_id)
+            return
+
         # Step 0: Pre-refinement dedup check (single recall for both dedup + context)
         similar_context = ""
         dedup_hit, context_hits = await self._dedup_search(content, project)
@@ -1123,6 +1127,10 @@ class RefinementWorker:
         project: str = draft.get("project", "default")
         title: str = draft.get("title", f"Draft {draft_id[:8]}")
         conversation_id: str = draft.get("conversation_id", "")
+
+        if not content.strip():
+            logger.info("Fallback: skipping empty draft %s (no content to publish)", draft_id)
+            return
 
         try:
             # Save to TM — skip dedup

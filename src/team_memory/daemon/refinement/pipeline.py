@@ -531,7 +531,11 @@ async def process_before_prompt(
     # confirmations, multi-step instructions, short fillers). Conservative —
     # only obvious noise is caught here; ambiguous prompts defer to the LLM.
     from team_memory.daemon.integration.intent_gate import IntentResult
-    from team_memory.daemon.refinement.query_noise import NoiseReason, classify_noise_rule
+    from team_memory.daemon.refinement.query_noise import (
+        NoiseReason,
+        classify_noise_rule,
+        has_technical_retrieval_signal,
+    )
 
     rule_verdict = classify_noise_rule(prompt)
     if rule_verdict is not None:
@@ -544,8 +548,12 @@ async def process_before_prompt(
 
     # Layer 2 (LLM, context-aware): summarize the true intent of this turn
     # using recent dialogue, then decide whether retrieval is needed.
+    # Technical-entity whitelist: concrete engineering prompts with SDK/symbol/file
+    # identifiers bypass LLM IntentGate to prevent false-positive noise kills.
     intent = IntentResult.BOTH  # default: search everything
-    if intent_gate is not None:
+    if has_technical_retrieval_signal(prompt):
+        logger.debug("[INTENT_GATE] tech-signal whitelist bypass -> both: %s", prompt[:60])
+    elif intent_gate is not None:
         history: list[dict] = []
         if buf and session_id != "unknown":
             history = await buf.get_messages(session_id)

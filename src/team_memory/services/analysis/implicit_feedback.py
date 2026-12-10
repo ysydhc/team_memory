@@ -526,6 +526,14 @@ async def scan_and_record_implicit_negative_feedback(
                     skipped_protected += 1
                     continue
 
+                # Transaction-scoped advisory lock prevents concurrent duplicate negative
+                # feedback rows for the same (tenant, experience) within the cap window.
+                if "postgresql" in str(db_url).lower():
+                    await session.execute(
+                        sa_text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                        {"lock_key": f"imp_neg:{tid_uuid}:{exp_uuid}"},
+                    )
+
                 # Guard 3: daily & weekly anti-spam caps
                 cap_row = (
                     await session.execute(
@@ -692,3 +700,110 @@ async def handle_contradicted_experiences(
         "warned_protected": warned_protected,
         "contradicted_ids": valid_ids,
     }
+
+
+def resolve_effective_tenant_id(tenant_id: str | uuid_mod.UUID | None = None) -> uuid_mod.UUID:
+    """Service-layer facade for resolving effective tenant UUID without storage imports in daemon/."""
+    return parse_tenant_uuid(tenant_id) or get_current_tenant_id()
+
+
+async def query_daily_attribution_eval_count(
+    db_url: str,
+    *,
+    tenant_id: str | uuid_mod.UUID | None = None,
+) -> int:
+    """Count attribution_judge LLM calls recorded today (UTC) in llm_usage_logs."""
+    eff_tid = resolve_effective_tenant_id(tenant_id)
+    try:
+        async with get_session(db_url, tenant_id=eff_tid) as session:
+            row = (
+                await session.execute(
+                    sa_text(
+                        """
+                        SELECT COUNT(*)
+                        FROM llm_usage_logs
+                        WHERE caller = 'attribution_judge'
+                          AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+                        """
+                    )
+                )
+            ).fetchone()
+            return int(row[0] or 0) if row else 0
+    except Exception as exc:
+        logger.debug("query_daily_attribution_eval_count degraded to 0: %s", exc)
+        return 0
+
+
+async def fetch_structured_attribution_contexts(
+    db_url: str,
+    result_ids: list[Any] | None,
+    *,
+    tenant_id: str | uuid_mod.UUID | None = None,
+) -> list[dict[str, Any]]:
+    """Load structured ``{id, title, problem, solution}`` contexts under RLS."""
+    if not result_ids:
+        return []
+
+    valid_ids: list[str] = []
+    seen: set[str] = set()
+    for rid in result_ids:
+        raw = rid.get("id", "") if isinstance(rid, dict) else str(rid)
+        if not raw:
+            continue
+        try:
+            norm = str(uuid_mod.UUID(str(raw).strip()))
+            if norm not in seen:
+                seen.add(norm)
+                valid_ids.append(norm)
+        except (ValueError, TypeError, AttributeError):
+            continue
+
+    if not valid_ids:
+        return []
+
+    from sqlalchemy import select as sa_select
+
+    from team_memory.storage.models import Archive, Experience
+
+    eff_tid = resolve_effective_tenant_id(tenant_id)
+    uuids = [uuid_mod.UUID(v) for v in valid_ids]
+    by_id: dict[str, dict[str, Any]] = {}
+
+    async with get_session(db_url, tenant_id=eff_tid) as session:
+        exp_result = await session.execute(
+            sa_select(
+                Experience.id,
+                Experience.title,
+                Experience.description,
+                Experience.solution,
+            ).where(Experience.id.in_(uuids))
+        )
+        for r in exp_result.mappings().all():
+            eid = str(r["id"])
+            by_id[eid] = {
+                "id": eid,
+                "title": r["title"] or "",
+                "problem": (r["description"] or "")[:400],
+                "solution": (r["solution"] or "")[:600],
+            }
+
+        missing_uuids = [u for u in uuids if str(u) not in by_id]
+        if missing_uuids:
+            arc_result = await session.execute(
+                sa_select(
+                    Archive.id,
+                    Archive.title,
+                    Archive.overview,
+                    Archive.solution_doc,
+                ).where(Archive.id.in_(missing_uuids))
+            )
+            for r in arc_result.mappings().all():
+                aid = str(r["id"])
+                by_id[aid] = {
+                    "id": aid,
+                    "title": r.get("title") or "",
+                    "problem": (r.get("overview") or "")[:400],
+                    "solution": (r.get("solution_doc") or "")[:600],
+                }
+
+    return [by_id[vid] for vid in valid_ids if vid in by_id]

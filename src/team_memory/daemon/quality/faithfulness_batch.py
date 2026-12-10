@@ -23,12 +23,12 @@ import sys
 import uuid as uuid_mod
 from typing import Any
 
-from sqlalchemy import select as sa_select
-from sqlalchemy import text as sa_text
-
 from team_memory.project_resolver import find_project_root, load_dotenv_if_exists
-from team_memory.storage.database import get_session
-from team_memory.storage.tenant_context import get_current_tenant_id, parse_tenant_uuid
+from team_memory.services.analysis.implicit_feedback import (
+    fetch_structured_attribution_contexts,
+    query_daily_attribution_eval_count,
+    resolve_effective_tenant_id,
+)
 
 load_dotenv_if_exists(find_project_root() or os.path.dirname(__file__))
 
@@ -44,25 +44,29 @@ async def get_daily_eval_count(
     tenant_id: str | uuid_mod.UUID | None = None,
 ) -> int:
     """Count attribution_judge LLM calls recorded today (UTC) in llm_usage_logs."""
-    eff_tid = parse_tenant_uuid(tenant_id) or get_current_tenant_id()
-    try:
-        async with get_session(db_url, tenant_id=eff_tid) as session:
-            row = (
-                await session.execute(
-                    sa_text(
-                        """
-                        SELECT COUNT(*)
-                        FROM llm_usage_logs
-                        WHERE caller = 'attribution_judge'
-                          AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-                        """
-                    )
-                )
-            ).fetchone()
-            return int(row[0] or 0) if row else 0
-    except Exception as exc:
-        logger.debug("get_daily_eval_count degraded to 0: %s", exc)
-        return 0
+    return await query_daily_attribution_eval_count(db_url, tenant_id=tenant_id)
+
+
+def compute_attribution_helpfulness(
+    score: float,
+    *,
+    was_used: bool,
+    contradicted: bool = False,
+) -> float:
+    """Derive a [0.0, 1.0] helpfulness_score from an AttributionJudge verdict.
+
+    - Adopted (was_used=True): maps into High bucket [0.7, 1.0].
+    - Contradicted without adoption: capped in Low bucket [0.0, 0.2].
+    - Not adopted & not contradicted: bounded to [0.0, 0.69] (Medium if >=0.3, else Low).
+    """
+    if score < 0:
+        return -1.0
+    clamped = min(1.0, max(0.0, float(score)))
+    if was_used:
+        return round(max(0.7, clamped), 4)
+    if contradicted:
+        return round(min(0.2, clamped), 4)
+    return round(min(0.69, clamped), 4)
 
 
 async def load_structured_contexts(
@@ -76,70 +80,11 @@ async def load_structured_contexts(
     Preserves the order of ``result_ids`` and supports both ``experiences``
     and ``archives`` tables.
     """
-    if not result_ids:
-        return []
-
-    valid_ids: list[str] = []
-    seen: set[str] = set()
-    for rid in result_ids:
-        raw = rid.get("id", "") if isinstance(rid, dict) else str(rid)
-        if not raw:
-            continue
-        try:
-            norm = str(uuid_mod.UUID(str(raw).strip()))
-            if norm not in seen:
-                seen.add(norm)
-                valid_ids.append(norm)
-        except (ValueError, TypeError, AttributeError):
-            continue
-
-    if not valid_ids:
-        return []
-
-    eff_tid = parse_tenant_uuid(tenant_id) or get_current_tenant_id()
-    uuids = [uuid_mod.UUID(v) for v in valid_ids]
-    by_id: dict[str, dict[str, Any]] = {}
-
-    async with get_session(db_url, tenant_id=eff_tid) as session:
-        from team_memory.storage.models import Archive, Experience
-
-        exp_result = await session.execute(
-            sa_select(
-                Experience.id,
-                Experience.title,
-                Experience.description,
-                Experience.solution,
-            ).where(Experience.id.in_(uuids))
-        )
-        for r in exp_result.mappings().all():
-            eid = str(r["id"])
-            by_id[eid] = {
-                "id": eid,
-                "title": r["title"] or "",
-                "problem": (r["description"] or "")[:400],
-                "solution": (r["solution"] or "")[:600],
-            }
-
-        missing_uuids = [u for u in uuids if str(u) not in by_id]
-        if missing_uuids:
-            arc_result = await session.execute(
-                sa_select(
-                    Archive.id,
-                    Archive.title,
-                    Archive.overview,
-                    Archive.solution_doc,
-                ).where(Archive.id.in_(missing_uuids))
-            )
-            for r in arc_result.mappings().all():
-                aid = str(r["id"])
-                by_id[aid] = {
-                    "id": aid,
-                    "title": r.get("title") or "",
-                    "problem": (r.get("overview") or "")[:400],
-                    "solution": (r.get("solution_doc") or "")[:600],
-                }
-
-    return [by_id[vid] for vid in valid_ids if vid in by_id]
+    return await fetch_structured_attribution_contexts(
+        db_url,
+        result_ids,
+        tenant_id=tenant_id,
+    )
 
 
 async def run_batch(
@@ -166,7 +111,7 @@ async def run_batch(
 
     raw_dsn = dsn.replace("postgresql+asyncpg://", "postgresql://", 1)
     async_dsn = dsn.replace("postgresql://", "postgresql+asyncpg://", 1) if "+asyncpg" not in dsn else dsn
-    eff_tid = parse_tenant_uuid(tenant_id) or get_current_tenant_id()
+    eff_tid = resolve_effective_tenant_id(tenant_id)
     eff_tid_str = str(eff_tid)
     eff_daily_limit = daily_limit if daily_limit is not None else DEFAULT_DAILY_EVAL_LIMIT
 
@@ -253,6 +198,7 @@ async def run_batch(
                         entry_id,
                         faithfulness_score=0.0,
                         relevance_score=0.0,
+                        helpfulness_score=0.0,
                         was_used=False,
                         judgment_source="attribution",
                     )
@@ -287,6 +233,7 @@ async def run_batch(
                         entry_id,
                         faithfulness_score=0.0,
                         relevance_score=0.0,
+                        helpfulness_score=0.0,
                         was_used=False,
                         judgment_source="attribution",
                     )
@@ -347,10 +294,16 @@ async def run_batch(
                     judge_reasoning=reasoning,
                 )
                 if score >= 0:
+                    helpfulness = compute_attribution_helpfulness(
+                        score,
+                        was_used=was_used,
+                        contradicted=bool(contradicted_ids),
+                    )
                     await buffer.sync_to_search_log(
                         entry_id,
                         faithfulness_score=score,
                         relevance_score=max_rel,
+                        helpfulness_score=helpfulness,
                         was_used=was_used,
                         judgment_source="attribution",
                     )

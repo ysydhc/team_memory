@@ -962,27 +962,29 @@ async def get_observability_overview(
                             """
                             SELECT
                                 COUNT(*) FILTER (
-                                    WHERE COALESCE(source, 'explicit_user') != 'implicit_judge'
+                                    WHERE COALESCE(source, 'explicit_user') NOT IN ('implicit_judge', 'implicit_rule')
                                 ) AS exp_tot,
-                                COUNT(*) FILTER (WHERE source = 'implicit_judge') AS imp_tot,
                                 COUNT(*) FILTER (
-                                    WHERE COALESCE(source, 'explicit_user') != 'implicit_judge'
+                                    WHERE source IN ('implicit_judge', 'implicit_rule')
+                                ) AS imp_tot,
+                                COUNT(*) FILTER (
+                                    WHERE COALESCE(source, 'explicit_user') NOT IN ('implicit_judge', 'implicit_rule')
                                       AND created_at >= :seven_days_ago
                                 ) AS exp_7d,
                                 COUNT(*) FILTER (
-                                    WHERE source = 'implicit_judge'
+                                    WHERE source IN ('implicit_judge', 'implicit_rule')
                                       AND created_at >= :seven_days_ago
                                 ) AS imp_7d,
                                 COUNT(*) FILTER (
-                                    WHERE source = 'implicit_judge' AND rating >= 4
+                                    WHERE source IN ('implicit_judge', 'implicit_rule') AND rating >= 4
                                       AND created_at >= :seven_days_ago
                                 ) AS imp_pos_7d,
                                 COUNT(*) FILTER (
-                                    WHERE source = 'implicit_judge' AND rating <= 2
+                                    WHERE source IN ('implicit_judge', 'implicit_rule') AND rating <= 2
                                       AND created_at >= :seven_days_ago
                                 ) AS imp_neg_7d,
                                 COUNT(*) FILTER (
-                                    WHERE source = 'implicit_judge' AND (rating >= 4 OR rating <= 2)
+                                    WHERE source IN ('implicit_judge', 'implicit_rule') AND (rating >= 4 OR rating <= 2)
                                       AND created_at >= :workdays_3_start_ts
                                 ) AS imp_3wd
                             FROM experience_feedbacks

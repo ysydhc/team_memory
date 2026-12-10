@@ -64,7 +64,45 @@ _SYSTEM_PROMPT_PREFIXES = (
     "[工作区锁定:",
     "============================= test session starts",
     "sdk-fast-check failed on ",
+    "当前所有工具调用均被",
+    "ios clang syntax check failed",
+    "traceback (most recent call last):",
+    "diff --git ",
 )
+
+_PYTEST_HEADER_RE = re.compile(r"^={3,}\s*test session starts\b", re.IGNORECASE)
+
+# Meta-session retrospective questions (not knowledge-base retrieval).
+_META_SESSION_RE = re.compile(
+    r"^(本会话|当前会话|这次会话|本次会话)(做了什么|还有哪些|还要哪些|有哪些|未完成|完成了什么|工作总结|总结)",
+)
+
+# Bare project names / ticket-only tokens with no real query intent.
+_BARE_PROJECT_OR_TICKET_RE = re.compile(
+    r"^(?:[a-z][a-z0-9_-]{1,30}|[a-z][a-z0-9_-]{1,20}-\d{2,6}(?:\s+[a-z][a-z0-9_-]{1,30})?)$",
+    re.IGNORECASE,
+)
+
+# High-signal engineering / technical identifiers that must NOT be killed by LLM IntentGate.
+_TECH_SIGNAL_RE = re.compile(
+    r"(?:"
+    r"\b(?:iOS|Android|SDK|API|MCP|SQL|RPC|HTTP|HTTPS|JSON|YAML|Protobuf|OpenRTB|MRAID|VAST|RRF|FTS|HNSW|LLM|OOM|ANR|Crash|dSYM|ProGuard|R8|Gradle|Xcode|CocoaPods|SPM|Redis|PostgreSQL|pgvector|Docker|Alembic|Pydantic|FastAPI|Daemon|Janitor|AutoDream|Reranker|Embedding)\b"
+    r"|\b[A-Z][a-z]+[A-Z][A-Za-z0-9_]*\b"  # CamelCase e.g. AdMasterSDK, SwitchOnManager
+    r"|\b[a-z][a-z0-9]*_[a-z0-9_]+\b"  # snake_case e.g. search_logs, is_noise
+    r"|\b[A-Za-z0-9_-]+\.(?:py|go|kt|java|m|mm|h|swift|ts|tsx|js|yaml|yml|json|proto|sql|sh)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def has_technical_retrieval_signal(prompt: str) -> bool:
+    """Return True if prompt contains concrete technical identifiers worth preserving."""
+    stripped = (prompt or "").strip()
+    if not stripped or len(stripped) < 8 or len(stripped) > 400:
+        return False
+    if classify_noise_rule(stripped) is not None:
+        return False
+    return bool(_TECH_SIGNAL_RE.search(stripped))
 
 # Synthetic test-harness commands seen polluting the logs:
 #   "Kill test 1", "Pub kill 2", "Kill test", "pub kill 3"
@@ -100,7 +138,18 @@ def classify_noise_rule(prompt: str) -> NoiseReason | None:
         return NoiseReason.RULE
 
     # 1b. System-level prompts (agent framework, not user retrieval).
-    if any(stripped.lower().startswith(p) for p in _SYSTEM_PROMPT_PREFIXES):
+    if any(lowered.startswith(p) for p in _SYSTEM_PROMPT_PREFIXES):
+        return NoiseReason.RULE
+
+    if _PYTEST_HEADER_RE.match(stripped):
+        return NoiseReason.RULE
+
+    # 1c. Meta-session retrospective questions (not KB retrieval).
+    if len(stripped) <= 60 and _META_SESSION_RE.match(stripped):
+        return NoiseReason.RULE
+
+    # 1d. Bare project name or ticket ID with no natural-language query.
+    if _BARE_PROJECT_OR_TICKET_RE.match(stripped) and ("_" in stripped or "-" in stripped):
         return NoiseReason.RULE
 
     # 2. Synthetic test commands (Kill test N / Pub kill N).

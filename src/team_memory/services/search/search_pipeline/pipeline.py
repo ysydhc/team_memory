@@ -157,6 +157,19 @@ class SearchPipeline(
 
         # Stage 1.5/1.6 + Stage 2 + FTS pre-fetch: run independent I/O concurrently via asyncio.gather
         enable_graph = getattr(self._search_config, "enable_graph", True) is not False
+        if enable_graph and retrieval_query:
+            from team_memory.services.search.scoring import _TECH_ID_RE
+
+            _arch_hints = ("架构", "链路", "流程", "原理", "对比", "关系", "体系", "全链路", "architecture", "pipeline")
+            _q_strip = retrieval_query.strip()
+            if (
+                len(_q_strip) <= 120
+                and _TECH_ID_RE.search(_q_strip)
+                and not any(h in _q_strip.lower() for h in _arch_hints)
+            ):
+                # Conditional graph gating: skip graph expansion on exact-identifier queries
+                # to prevent noisy 1-hop graph neighbors from crowding out exact matches.
+                enable_graph = False
         emb_timeout = float(getattr(self._search_config, "embedding_timeout_seconds", 2.5))
         over_fetch = request.max_results * 5
         should_prefetch_fts = (
