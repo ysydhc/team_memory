@@ -258,7 +258,9 @@ async def run_tests(args: argparse.Namespace) -> int:
             pass
 
     # Defaults
-    llm_base = base_url or "https://api.openai.com/v1"
+    from team_memory.config.llm import resolve_default_llm_base_url
+
+    llm_base = base_url or resolve_default_llm_base_url()
     llm_model = model or "gpt-4o-mini"
     ollama_base = args.ollama_base or "http://127.0.0.1:11434"
     ollama_model = args.ollama_model or "qwen3-embedding:0.6b"

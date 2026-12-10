@@ -19,10 +19,12 @@ from dataclasses import dataclass
 
 import httpx
 
+from team_memory.config.llm import resolve_default_llm_base_url
+
 logger = logging.getLogger("services.archive.completeness_judge")
 
-DEFAULT_BASE_URL = os.environ.get("ARCHIVE_JUDGE_LLM_BASE_URL", "") or os.environ.get(
-    "FAITHFULNESS_LLM_BASE_URL", "https://api.openai.com/v1"
+DEFAULT_BASE_URL = resolve_default_llm_base_url(
+    "ARCHIVE_JUDGE_LLM_BASE_URL", "FAITHFULNESS_LLM_BASE_URL"
 )
 DEFAULT_MODEL = os.environ.get("ARCHIVE_JUDGE_LLM_MODEL", "") or os.environ.get(
     "FAITHFULNESS_LLM_MODEL", "gpt-4o-mini"
@@ -70,7 +72,14 @@ class ArchiveCompletenessJudge:
         api_key: str | None = None,
         timeout: int | None = None,
     ) -> None:
-        self._base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
+        self._base_url = (
+            base_url
+            or resolve_default_llm_base_url(
+                "ARCHIVE_JUDGE_LLM_BASE_URL",
+                "FAITHFULNESS_LLM_BASE_URL",
+                fallback=DEFAULT_BASE_URL,
+            )
+        ).rstrip("/")
         self._model = model or DEFAULT_MODEL
         self._api_key = api_key or DEFAULT_API_KEY
         self._timeout = timeout or DEFAULT_TIMEOUT

@@ -66,7 +66,7 @@ embedding:
 llm:
   provider: generic
   model: gpt-4o-mini
-  base_url: https://api.openai.com/v1
+  base_url: "${GATEWAY_BASE_URL:-https://api.openai.com/v1}"
   api_key: "${GATEWAY_API_KEY}"
   prompt_dir: null
 
@@ -76,7 +76,7 @@ llm:
 entity_extraction:
   enabled: true
   model: gpt-4o-mini
-  base_url: https://api.openai.com/v1
+  base_url: "${GATEWAY_BASE_URL:-https://api.openai.com/v1}"
   api_key_env: "GATEWAY_API_KEY"
   timeout: 30
   max_concurrent: 3

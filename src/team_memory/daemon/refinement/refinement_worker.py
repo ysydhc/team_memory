@@ -151,7 +151,7 @@ async def _refine_via_openai(
     *,
     project: str = "default",
     model: str = "gpt-4o-mini",
-    base_url: str = "https://api.openai.com/v1",
+    base_url: str | None = None,
     api_key: str | None = None,
     timeout: float = 30.0,
     max_input_chars: int = 6000,

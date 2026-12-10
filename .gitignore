@@ -26,6 +26,7 @@ config.local.yaml
 # Environment
 .env
 .env.*
+!.env.example
 
 # Testing
 .coverage
@@ -46,6 +47,7 @@ Thumbs.db
 
 
 .ruff_cache/
+.agents/
 .claude/
 .cursor/
 .codex/
