@@ -244,18 +244,22 @@ class TestScopeRoutingAndBudgetedInjection:
 class TestGovernanceScriptLogic:
     """Unit tests for scripts/govern_personal_memories.py classification & dedup."""
 
-    def test_classify_scope_and_project(self) -> None:
+    def test_classify_scope_and_project(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("TM_PROJECT_DOMAIN_RULES_JSON", raising=False)
         assert classify_scope_and_project("排查问题时坚持先定位根因") == ("global", None)
         assert classify_scope_and_project("习惯分析 Logcat 中的 Funnel 埋点") == (
             "project",
-            "adx-sdk-android",
+            "mobile-sdk-android",
         )
         assert classify_scope_and_project("使用 tm-cli status 监控 tm-daemon 状态") == (
             "project",
             "team_doc",
         )
 
-    def test_build_governance_plan_prunes_and_merges(self) -> None:
+    def test_build_governance_plan_prunes_and_merges(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TM_PROJECT_DOMAIN_RULES_JSON", raising=False)
         now = datetime.now(timezone.utc)
         records = [
             # Expired dynamic
@@ -340,7 +344,7 @@ class TestGovernanceScriptLogic:
         assert len(plan.ephemeral_noise_ids) == 1
         assert len(plan.merges) == 1
         assert plan.scope_after == {"global": 1, "project": 1}
-        assert plan.project_after == {"adx-sdk-android": 1}
+        assert plan.project_after == {"mobile-sdk-android": 1}
 
 
 async def _pg_available() -> bool:

@@ -40,7 +40,7 @@ async def create_personal_memory(
     if scope not in ("global", "project", "generic", "context"):
         scope = "global"
     pk = body.get("profile_kind")
-    if pk not in ("static", "dynamic"):
+    if pk not in ("static", "dynamic", "counterbalance"):
         pk = None
     svc = _personal_memory_service()
     mem = await svc.write(
@@ -65,7 +65,7 @@ async def list_personal_memory(
 ):
     """List current user's personal memories. Requires auth.
     Supports scope, project, and profile_kind filter."""
-    if profile_kind not in (None, "static", "dynamic"):
+    if profile_kind not in (None, "static", "dynamic", "counterbalance"):
         profile_kind = None
     svc = _personal_memory_service()
     try:
@@ -114,18 +114,21 @@ async def put_personal_memory(
     project = body.get("project")
     context_hint = body.get("context_hint")
     profile_kind = body.get("profile_kind")
-    if profile_kind not in (None, "static", "dynamic"):
+    if profile_kind not in (None, "static", "dynamic", "counterbalance"):
         profile_kind = None
+    raw_priority = body.get("priority")
+    priority = int(raw_priority) if isinstance(raw_priority, (int, float)) else None
     svc = _personal_memory_service()
-    mem = await svc.update(
-        memory_id,
-        user.name,
-        content=content,
-        scope=scope,
-        project=str(project).strip() if project else None,
-        context_hint=context_hint,
-        profile_kind=profile_kind,
-    )
+    upd_kwargs = {
+        "content": content,
+        "scope": scope,
+        "project": str(project).strip() if project else None,
+        "context_hint": context_hint,
+        "profile_kind": profile_kind,
+    }
+    if priority is not None:
+        upd_kwargs["priority"] = max(0, min(100, priority))
+    mem = await svc.update(memory_id, user.name, **upd_kwargs)
     if not mem:
         raise HTTPException(status_code=404, detail="Not found")
     return mem

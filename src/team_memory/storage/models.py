@@ -564,8 +564,8 @@ class PersonalMemory(Base):
     )  # global | project (legacy generic/context normalized on write)
     project: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     profile_kind: Mapped[str] = mapped_column(
-        String(16), default="static", nullable=False, server_default="static"
-    )  # static | dynamic
+        String(24), default="static", nullable=False, server_default="static"
+    )  # static | dynamic | counterbalance
     context_hint: Mapped[str | None] = mapped_column(String(500), nullable=True)
     persona: Mapped[str] = mapped_column(
         String(20), default="general", nullable=False, server_default="general"
@@ -573,6 +573,12 @@ class PersonalMemory(Base):
     priority: Mapped[int] = mapped_column(
         Integer, default=50, nullable=False, server_default="50"
     )  # 0-100, higher = load first
+    evidence_count: Mapped[int] = mapped_column(
+        Integer, default=1, nullable=False, server_default="1"
+    )
+    last_hit_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=_utcnow
+    )
     embedding = mapped_column(Vector(DB_VECTOR_DIM), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
@@ -587,6 +593,8 @@ class PersonalMemory(Base):
             "profile_kind": self.profile_kind,
             "persona": self.persona,
             "priority": self.priority,
+            "evidence_count": int(self.evidence_count or 1),
+            "last_hit_at": self.last_hit_at.isoformat() if self.last_hit_at else None,
             "context_hint": self.context_hint,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,

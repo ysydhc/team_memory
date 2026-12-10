@@ -23,6 +23,8 @@ from typing import Any
 
 import yaml
 
+from team_memory.config.llm import resolve_default_llm_base_url
+
 logger = logging.getLogger("daemon.config")
 
 
@@ -88,7 +90,7 @@ class RefinementSettings:
     provider: str = "litellm"  # "litellm" | "ollama"
     model: str = "gbu-gemini-3.8-flash"
     fallback_model: str = "gbu-azure-gpt-5.6-luna"  # empty = no fallback; tried after `model` exhausts its retries
-    base_url: str = "https://gw.gburouter.com/v1"
+    base_url: str = field(default_factory=resolve_default_llm_base_url)
     api_key_env: str = "GATEWAY_API_KEY"
     timeout: int = 30
     scan_interval_seconds: int = 30
@@ -120,6 +122,10 @@ class AutoDreamSettings:
     distill_min_cluster_size: int = 3
     distill_max_tokens: int = 1500
     max_distill_per_run: int = 3
+    persona_consolidate_enabled: bool = True
+    persona_merge_threshold: float = 0.75
+    persona_counterbalance_cap: int = 5
+    persona_dynamic_cap: int = 5
     llm_model: str = ""  # empty = inherit refinement.model / ClientConfig.llm.model
     llm_fallback_model: str = ""  # empty = inherit refinement.fallback_model
     llm_timeout: int = 60
@@ -217,6 +223,22 @@ _SUBCONFIG_KEYS = {
 }
 
 
+def _resolve_env_value(value: Any) -> Any:
+    """Resolve ${ENV_VAR} and ${ENV_VAR:-default} in YAML string values."""
+    if isinstance(value, dict):
+        return {k: _resolve_env_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_resolve_env_value(item) for item in value]
+    if isinstance(value, str) and value.startswith("${") and value.endswith("}"):
+        inner = value[2:-1]
+        if ":-" in inner:
+            env_name, default_val = inner.split(":-", 1)
+            val = os.environ.get(env_name.strip(), "").strip()
+            return val if val else default_val
+        return os.environ.get(inner, "")
+    return value
+
+
 def _dict_to_dataclass(cls: type, data: dict[str, Any]) -> Any:
     """将字典转为 dataclass 实例，忽略多余键，嵌套处理 list[子dataclass]。"""
     if not isinstance(data, dict):
@@ -276,6 +298,8 @@ def load_config(config_path: str | None = None) -> DaemonConfig:
 
     if not isinstance(raw, dict):
         return DaemonConfig()
+
+    raw = _resolve_env_value(raw)
 
     # 构建各子配置
     kwargs: dict[str, Any] = {}

@@ -2,7 +2,32 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+import os
+
+from pydantic import BaseModel, Field
+
+PUBLIC_DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1"
+
+
+def resolve_default_llm_base_url(
+    *env_keys: str,
+    fallback: str = PUBLIC_DEFAULT_LLM_BASE_URL,
+) -> str:
+    """Resolve OpenAI-compatible LLM gateway base URL from environment or public fallback."""
+    candidates = (
+        *env_keys,
+        "GATEWAY_BASE_URL",
+        "TM_LLM_BASE_URL",
+        "TEAM_MEMORY_LLM__BASE_URL",
+        "OPENAI_BASE_URL",
+    )
+    for key in candidates:
+        if not key:
+            continue
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return fallback
 
 
 class LLMConfig(BaseModel):
@@ -21,7 +46,7 @@ class EntityExtractionConfig(BaseModel):
 
     enabled: bool = True
     model: str = "gbu-gemini-3.8-flash"
-    base_url: str = "https://gw.gburouter.com/v1"
+    base_url: str = Field(default_factory=resolve_default_llm_base_url)
     api_key_env: str = "GATEWAY_API_KEY"
     timeout: int = 30
     max_concurrent: int = 3

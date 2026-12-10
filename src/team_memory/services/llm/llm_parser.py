@@ -184,17 +184,18 @@ _BUILTIN_PARSE_PERSONAL_MEMORY = """你是一个对话分析助手。用户会�
 请严格以 JSON 格式返回一个数组（不要包含其他内容，不要用 markdown 代码块包裹）:
 [
   {
-    "content": "一句概括的偏好或习惯（例：喜欢简洁回复、plan 要收口、Web 端 UI 要简洁）",
-    "profile_kind": "static 或 dynamic",
+    "content": "一句概括的偏好或习惯（例：喜欢简洁回复、plan 要收口）",
+    "profile_kind": "static | dynamic | counterbalance",
     "scope": "generic 或 context（可选，与 profile_kind 对应：generic≈static，context≈dynamic）",
-    "context_hint": "仅当 profile_kind 为 dynamic 或 scope 为 context 时可填；否则为 null"
+    "context_hint": "仅当 profile_kind 为 dynamic/counterbalance 或 scope 为 context 时可填；否则为 null"
   }
 ]
 
 规则:
 - 每条仅一句话，content 不超过 80 字
-- profile_kind: 长期稳定的偏好/习惯用 "static"；
-  当前任务、近期语境用 "dynamic"。无法判断则用 "static"。
+- profile_kind: 长期稳定的跨项目偏好用 "static"；近 30 天阶段重心用 "dynamic"；
+  防止过度重构/过度封装的反向提醒用 "counterbalance"。
+- 严禁提取单次页面微调、特定颜色样式（如绿色背景/红色热区）、具体像素或单次 Bug 指令！
 - 若只提供 scope 不提供 profile_kind：generic→static，context→dynamic（兼容旧格式）。
 - context_hint: 动态/场景条目可简短说明适用场景，否则 null
 - 若对话中无法提取任何偏好或习惯，返回空数组 []
@@ -290,7 +291,7 @@ async def call_llm_openai(
     messages: list[dict[str, str]],
     *,
     model: str = "gbu-gemini-3.8-flash",
-    base_url: str = "https://gw.gburouter.com/v1",
+    base_url: str | None = None,
     api_key: str | None = None,
     timeout: float = 30.0,
     temperature: float = 0.3,
@@ -316,6 +317,9 @@ async def call_llm_openai(
     Raises:
         LLMParseError: On connection, timeout, or HTTP errors.
     """
+    from team_memory.config.llm import resolve_default_llm_base_url
+
+    resolved_base_url = (base_url or resolve_default_llm_base_url()).rstrip("/")
     api_key = (
         api_key
         or os.environ.get("GATEWAY_API_KEY", "")
@@ -333,7 +337,7 @@ async def call_llm_openai(
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
-                f"{base_url.rstrip('/')}/chat/completions",
+                f"{resolved_base_url}/chat/completions",
                 headers=headers,
                 json={
                     "model": model,
@@ -354,7 +358,7 @@ async def call_llm_openai(
             latency_ms=int((time.monotonic() - start) * 1000),
             success=False,
         )
-        raise LLMParseError(f"Cannot connect to LLM API at {base_url}: {e}")
+        raise LLMParseError(f"Cannot connect to LLM API at {resolved_base_url}: {e}")
     except httpx.TimeoutException:
         record_usage_async(
             caller=caller,
@@ -416,7 +420,7 @@ async def parse_content_openai(
     content: str,
     *,
     model: str = "gbu-gemini-3.8-flash",
-    base_url: str = "https://gw.gburouter.com/v1",
+    base_url: str | None = None,
     api_key: str | None = None,
     timeout: float = 30.0,
     max_input_chars: int = 6000,
@@ -476,8 +480,10 @@ def _coerce_str(value: object, default: str = "") -> str:
 
 def _llm_connection(llm_config: "LLMConfig | None") -> tuple[str, str, str, str]:
     """Resolve model, base_url, api_key, provider from LLMConfig."""
+    from team_memory.config.llm import resolve_default_llm_base_url
+
     model = "gbu-gemini-3.8-flash"
-    base_url = "https://gw.gburouter.com/v1"
+    base_url = resolve_default_llm_base_url()
     api_key = ""
     provider = "generic"
     if llm_config is not None:
@@ -614,12 +620,14 @@ async def parse_personal_memory(
         List of {"content": str, "scope": "generic"|"context", "profile_kind": "static"|"dynamic",
         "context_hint": str|None}.
     """
+    from team_memory.config.llm import resolve_default_llm_base_url
+
     llm_model = "gbu-gemini-3.8-flash"
-    llm_base_url = "https://gw.gburouter.com/v1"
+    llm_base_url = resolve_default_llm_base_url()
     llm_api_key = ""
     if llm_config is not None:
-        llm_model = llm_config.model
-        llm_base_url = llm_config.base_url
+        llm_model = llm_config.model or llm_model
+        llm_base_url = llm_config.base_url or llm_base_url
         llm_api_key = getattr(llm_config, "api_key", "") or ""
     if not llm_api_key:
         llm_api_key = (
@@ -723,7 +731,7 @@ async def parse_personal_memory(
             profile_kind = pk.strip().lower()
         else:
             profile_kind = ""
-        if profile_kind not in ("static", "dynamic"):
+        if profile_kind not in ("static", "dynamic", "counterbalance"):
             profile_kind = "dynamic" if scope == "context" else "static"
         if profile_kind == "dynamic":
             scope = "context"

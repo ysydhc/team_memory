@@ -219,6 +219,7 @@ async def _try_extract_personal_memory(
     config: DaemonConfig,
     *,
     min_new_messages: int = 2,
+    project: str | None = None,
 ) -> None:
     """Incrementally extract personal memory from unextracted user messages in a session.
 
@@ -228,6 +229,16 @@ async def _try_extract_personal_memory(
         from team_memory.daemon.buffers.conversation_buffer import ConversationBuffer
         from team_memory.daemon.integration.personal_memory_extractor import PersonalMemoryExtractor
 
+        resolved_proj = (project or "").strip() or None
+        if resolved_proj is None and hasattr(buf, "get_session"):
+            try:
+                sess_meta = await buf.get_session(session_id)
+                if isinstance(sess_meta, dict):
+                    resolved_proj = (sess_meta.get("project") or "").strip() or None
+            except Exception:
+                pass
+
+        max_msg_id: int | None = None
         if isinstance(buf, ConversationBuffer):
             user_messages, max_msg_id = await buf.get_unextracted_user_messages(session_id)
             substantive = [
@@ -241,7 +252,6 @@ async def _try_extract_personal_memory(
                     session_id[:8],
                 )
                 return
-            await buf.update_profile_extracted_watermark(session_id, max_msg_id)
         else:
             user_messages = await buf.get_user_messages(session_id)
             if not user_messages:
@@ -249,7 +259,22 @@ async def _try_extract_personal_memory(
                 return
 
         extractor = PersonalMemoryExtractor(config)
-        saved = await extractor.extract_and_save(session_id, user_messages)
+        if resolved_proj:
+            try:
+                saved = await extractor.extract_and_save(
+                    session_id, user_messages, project=resolved_proj
+                )
+            except TypeError:
+                saved = await extractor.extract_and_save(session_id, user_messages)
+        else:
+            saved = await extractor.extract_and_save(session_id, user_messages)
+
+        if (
+            isinstance(buf, ConversationBuffer)
+            and max_msg_id is not None
+            and getattr(extractor, "last_call_succeeded", True) is not False
+        ):
+            await buf.update_profile_extracted_watermark(session_id, max_msg_id)
         if saved:
             logger.info("[PROFILE] Saved %d personal memories from session=%s", saved, session_id[:8])
         else:
@@ -650,24 +675,66 @@ async def process_before_prompt(
                     max_tokens=300,
                     query_hint=search_query,
                     project=project,
+                    include_counterbalance=True,
+                    max_counterbalance=2,
                 )
             except TypeError:
-                profile = await pms.build_profile_for_user(
-                    user_id=user_id,
-                    current_context=prompt,
-                    persona=persona,
-                )
+                try:
+                    profile = await pms.build_profile_for_user(
+                        user_id=user_id,
+                        current_context=prompt,
+                        persona=persona,
+                        max_items=5,
+                        max_tokens=300,
+                        query_hint=search_query,
+                        project=project,
+                    )
+                except TypeError:
+                    profile = await pms.build_profile_for_user(
+                        user_id=user_id,
+                        current_context=prompt,
+                        persona=persona,
+                    )
 
-            # Format persona context as compact string (capped at Top-5 items)
-            all_memories = (profile.get("static", []) + profile.get("dynamic", []))[:5]
-            if all_memories:
+            # Format layered persona context (Preferences + 30d Focus + Copilot Watchouts, <= 5 items)
+            static_mems = list(profile.get("static", []) or [])
+            dynamic_mems = list(profile.get("dynamic", []) or [])
+            watchout_mems = list(profile.get("counterbalance", []) or [])[:2]
+
+            rem_slots = max(0, 5 - len(watchout_mems))
+            dyn_capped = dynamic_mems[: min(2, rem_slots)]
+            stat_capped = static_mems[: max(0, rem_slots - len(dyn_capped))]
+            total_count = len(stat_capped) + len(dyn_capped) + len(watchout_mems)
+
+            if total_count > 0:
                 lines = [f"[PERSONA: {persona}]"]
-                for mem in all_memories:
-                    lines.append(f"- {mem}")
+                if watchout_mems or dyn_capped:
+                    if stat_capped:
+                        lines.append("Preferences:")
+                        for mem in stat_capped:
+                            lines.append(f"- {mem}")
+                    if dyn_capped:
+                        lines.append("Current Focus (30d):")
+                        for mem in dyn_capped:
+                            lines.append(f"- {mem}")
+                    if watchout_mems:
+                        lines.append("Copilot Watchouts:")
+                        for w in watchout_mems:
+                            prefix = "" if w.startswith("⚠️") else "⚠️ "
+                            lines.append(f"- {prefix}{w}")
+                else:
+                    for mem in stat_capped:
+                        lines.append(f"- {mem}")
                 persona_context = "\n".join(lines)
                 if session_id and session_id != "unknown":
                     ws.record_persona(persona, session_id=session_id)
-                logger.info("[READ]  persona profile → persona=%s memories=%d", persona, len(all_memories))
+                logger.info(
+                    "[READ]  persona profile → persona=%s static=%d dynamic=%d watchouts=%d",
+                    persona,
+                    len(stat_capped),
+                    len(dyn_capped),
+                    len(watchout_mems),
+                )
             else:
                 logger.debug("No persona memories for user=%s persona=%s", user_id, persona)
     except Exception:
@@ -872,7 +939,7 @@ async def process_after_response(
         # Mark session for LLM refinement / 标记会话待精炼
         result = await refiner.mark_for_refinement(session_id)
         # Extract personal memory from user messages / 从用户消息提取个人记忆
-        await _try_extract_personal_memory(session_id, buf, config)
+        await _try_extract_personal_memory(session_id, buf, config, project=resolved_project_out)
         if result is not None:
             return {
                 "action": "needs_refinement",
@@ -922,7 +989,13 @@ async def process_session_end(
         return {"action": "ok", "flushed": False}
 
     # Always try personal memory extraction on session end (flush even 1 remaining substantive message)
-    await _try_extract_personal_memory(session_id, buf, config, min_new_messages=1)
+    await _try_extract_personal_memory(
+        session_id,
+        buf,
+        config,
+        min_new_messages=1,
+        project=session.get("project") if isinstance(session, dict) else None,
+    )
 
     # Check if there are any assistant messages
     messages = await buf.get_assistant_messages(session_id)

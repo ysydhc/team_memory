@@ -92,14 +92,22 @@ class PatternExtractor:
         if not patterns:
             return 0
 
+        from team_memory.services.memory.personal_memory import classify_memory_admission
+
         saved = 0
         for p in patterns:
             category = p.get("category", "instruction_style")
             profile_kind = _CATEGORY_TO_PROFILE_KIND.get(category, "static")
+            rule_text = p.get("suggested_rule") or p.get("pattern", "")
+            action, _sc, _pr, _rsn = classify_memory_admission(
+                rule_text, profile_kind=profile_kind, strict=False
+            )
+            if action == "drop":
+                continue
             try:
                 await pm_service.write(
                     user_id=user_id,
-                    content=p.get("suggested_rule") or p["pattern"],
+                    content=rule_text,
                     scope=category,
                     context_hint=p["pattern"][:200],
                     profile_kind=profile_kind,

@@ -327,5 +327,15 @@ def cmd_dream(args: argparse.Namespace) -> None:
             if d.get("reason"):
                 print(f"    Reason: {d['reason']}")
 
+    p_cons = result.get("persona_consolidation") or {}
+    if p_cons and p_cons.get("total_before", 0) > 0:
+        print(
+            f"\nPersona:  {p_cons.get('total_before', 0)} -> ~{p_cons.get('total_after_est', 0)} "
+            f"(dropped={p_cons.get('ephemeral_dropped', 0)}, "
+            f"merged={p_cons.get('merged', 0)} across {p_cons.get('clusters', 0)} clusters, "
+            f"watchouts=+{p_cons.get('counterbalance_synthesized', 0)}, "
+            f"dynamic_30d=+{p_cons.get('dynamic_synthesized', 0)})"
+        )
+
     if not result.get("success", True):
         sys.exit(1)

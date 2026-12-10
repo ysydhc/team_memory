@@ -151,11 +151,16 @@ class JanitorCleanupMixin:
             cutoff_date = _utcnow() - timedelta(days=older_than_days)
             dedup_threshold = float(self._get_config("personal_memory_dedup_threshold", 0.83))
 
-            # 1. Find old dynamic personal memories
+            # 1. Find old dynamic personal memories (by last_hit_at / created_at)
             query = select(PersonalMemory).where(
                 and_(
                     PersonalMemory.profile_kind == "dynamic",
-                    PersonalMemory.created_at < cutoff_date,
+                    func.coalesce(
+                        PersonalMemory.last_hit_at,
+                        PersonalMemory.updated_at,
+                        PersonalMemory.created_at,
+                    )
+                    < cutoff_date,
                 )
             )
 
@@ -178,7 +183,9 @@ class JanitorCleanupMixin:
             ]
 
             by_group: dict[tuple[str, str, str, str], list[PersonalMemory]] = {}
-            local_aliases = {"default", "developer", "admin", "yeshouyou"}
+            from team_memory.services.memory.personal_memory import get_local_user_aliases
+
+            local_aliases = get_local_user_aliases()
             for m in static_memories:
                 raw_tid = getattr(m, "tenant_id", None)
                 tid_key = str(raw_tid) if isinstance(raw_tid, (str, uuid.UUID)) else "default"
@@ -228,10 +235,28 @@ class JanitorCleanupMixin:
                             break
 
                     if matched_primary is not None:
-                        # Boost primary priority (capped at 100) and keep richer wording if much longer
+                        # Accumulate evidence_count, apply diminishing boost (1st merge +10), keep true last_hit_at
+                        import math as _math
+
                         cur_prio = int(getattr(matched_primary, "priority", 50) or 50)
                         cand_prio = int(getattr(candidate, "priority", 50) or 50)
-                        matched_primary.priority = min(100, max(cur_prio, cand_prio) + 10)
+                        raw_p_ev = getattr(matched_primary, "evidence_count", 1)
+                        prim_ev = max(1, int(raw_p_ev)) if isinstance(raw_p_ev, int) else 1
+                        raw_c_ev = getattr(candidate, "evidence_count", 1)
+                        cand_ev = max(1, int(raw_c_ev)) if isinstance(raw_c_ev, int) else 1
+                        boost = max(2, int(round(10.0 / _math.sqrt(prim_ev))))
+                        matched_primary.priority = min(max(95, cur_prio), max(cur_prio, cand_prio) + boost)
+                        matched_primary.evidence_count = prim_ev + cand_ev
+                        prim_hit = getattr(matched_primary, "last_hit_at", None) or getattr(
+                            matched_primary, "updated_at", None
+                        )
+                        cand_hit = getattr(candidate, "last_hit_at", None) or getattr(
+                            candidate, "updated_at", None
+                        )
+                        if isinstance(prim_hit, datetime) and isinstance(cand_hit, datetime):
+                            matched_primary.last_hit_at = max(prim_hit, cand_hit)
+                        elif isinstance(cand_hit, datetime):
+                            matched_primary.last_hit_at = cand_hit
                         if len(cand_text) > int(len((matched_primary.content or "").strip()) * 1.15):
                             matched_primary.content = cand_text
                             if getattr(candidate, "embedding", None) is not None:

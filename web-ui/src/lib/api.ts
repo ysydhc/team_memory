@@ -161,9 +161,12 @@ export interface PersonalMemoryItem {
   user_id: string;
   content: string;
   scope: string;
-  profile_kind: "static" | "dynamic" | string;
+  project?: string | null;
+  profile_kind: "static" | "dynamic" | "counterbalance" | string;
   persona?: string;
   priority?: number;
+  evidence_count?: number;
+  last_hit_at?: string | null;
   context_hint?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -369,7 +372,7 @@ export const api = {
   },
   createPersonalMemory: (body: {
     content: string;
-    profile_kind: "static" | "dynamic";
+    profile_kind: "static" | "dynamic" | "counterbalance";
     scope?: string;
     context_hint?: string;
   }) =>

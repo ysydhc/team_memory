@@ -12,6 +12,7 @@ from team_memory.daemon.integration.auto_dream.consolidate import AutoDreamConso
 from team_memory.daemon.integration.auto_dream.distill import AutoDreamDistillMixin
 from team_memory.daemon.integration.auto_dream.llm import AutoDreamLLMMixin
 from team_memory.daemon.integration.auto_dream.orient import AutoDreamOrientMixin
+from team_memory.daemon.integration.auto_dream.persona_consolidate import AutoDreamPersonaMixin
 from team_memory.daemon.integration.auto_dream.state import (
     _get_lock_file,
     _NonBlockingFileLock,
@@ -31,6 +32,7 @@ class AutoDreamWorker(
     AutoDreamOrientMixin,
     AutoDreamConsolidateMixin,
     AutoDreamDistillMixin,
+    AutoDreamPersonaMixin,
 ):
     """Periodic & on-demand background worker that consolidates, evolves, and distills experiences."""
 
@@ -307,6 +309,7 @@ class AutoDreamWorker(
                     "skipped": stats.get("skipped", 0),
                     "errors": stats.get("errors", 0),
                     "estimated_tokens": stats.get("estimated_tokens", {"input": 0, "output": 0}),
+                    "persona_consolidation": stats.get("persona_consolidation", {}),
                 }
                 if fatal_error:
                     summary["error"] = fatal_error
@@ -364,6 +367,7 @@ class AutoDreamWorker(
             "estimated_tokens": {"input": 0, "output": 0},
             "plan": [],
             "distill_plan": [],
+            "persona_consolidation": {},
         }
 
         # Phase 1: Orient — scan recent active experiences + low-adoption signals
@@ -374,6 +378,12 @@ class AutoDreamWorker(
         if not candidates:
             logger.info("AutoDream Phase 1 (Orient): no candidates found")
             stats["pruned"] = await self._phase_prune(dry_run=dry_run, project=project)
+            p_cons = await self._phase_consolidate_personas(
+                dry_run=dry_run, project=project, model=model
+            )
+            stats["persona_consolidation"] = p_cons
+            stats["estimated_tokens"]["input"] += p_cons.get("input_tokens", 0)
+            stats["estimated_tokens"]["output"] += p_cons.get("output_tokens", 0)
             return stats
 
         logger.info(
@@ -419,5 +429,13 @@ class AutoDreamWorker(
 
         # Phase 4b: Prune — lightweight Outdated orphan cleanup (heavy GC stays in Janitor)
         stats["pruned"] = await self._phase_prune(dry_run=dry_run, project=project)
+
+        # Phase 4c: Personal Memory Consolidation (cross-persona dedup + watchouts + 30d focus)
+        p_cons = await self._phase_consolidate_personas(
+            dry_run=dry_run, project=project, model=model
+        )
+        stats["persona_consolidation"] = p_cons
+        stats["estimated_tokens"]["input"] += p_cons.get("input_tokens", 0)
+        stats["estimated_tokens"]["output"] += p_cons.get("output_tokens", 0)
 
         return stats

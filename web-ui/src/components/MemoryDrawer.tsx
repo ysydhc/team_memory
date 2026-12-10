@@ -58,7 +58,7 @@ export function MemoryDrawer({
 
   // Personal memory edit state
   const [pmContent, setPmContent] = useState("");
-  const [pmKind, setPmKind] = useState<"static" | "dynamic">("static");
+  const [pmKind, setPmKind] = useState<"static" | "dynamic" | "counterbalance">("static");
 
   useEffect(() => {
     setEditing(false);
@@ -93,7 +93,13 @@ export function MemoryDrawer({
         .catch(() => {});
     } else if (target.kind === "personal") {
       setPmContent(target.item.content || "");
-      setPmKind(target.item.profile_kind === "dynamic" ? "dynamic" : "static");
+      setPmKind(
+        target.item.profile_kind === "counterbalance"
+          ? "counterbalance"
+          : target.item.profile_kind === "dynamic"
+            ? "dynamic"
+            : "static",
+      );
     }
   }, [target]);
 
@@ -552,8 +558,8 @@ export function MemoryDrawer({
                 <div className="space-y-3">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-zinc-500">画像类型</label>
-                    <div className="flex gap-2">
-                      {(["static", "dynamic"] as const).map((k) => (
+                    <div className="flex flex-wrap gap-2">
+                      {(["static", "dynamic", "counterbalance"] as const).map((k) => (
                         <Button
                           key={k}
                           type="button"
@@ -561,7 +567,11 @@ export function MemoryDrawer({
                           variant={pmKind === k ? "primary" : "secondary"}
                           onClick={() => setPmKind(k)}
                         >
-                          {k === "static" ? "Static 长期偏好" : "Dynamic 近期上下文"}
+                          {k === "counterbalance"
+                            ? "Watchout 副驾制衡"
+                            : k === "dynamic"
+                              ? "Dynamic 近期重心"
+                              : "Static 长期偏好"}
                         </Button>
                       ))}
                     </div>
@@ -577,8 +587,20 @@ export function MemoryDrawer({
                 </div>
               ) : (
                 <>
-                  <Badge tone={target.item.profile_kind === "static" ? "purple" : "blue"}>
-                    {target.item.profile_kind === "static" ? "Static 长期偏好" : "Dynamic 近期上下文"}
+                  <Badge
+                    tone={
+                      target.item.profile_kind === "counterbalance"
+                        ? "yellow"
+                        : target.item.profile_kind === "dynamic"
+                          ? "blue"
+                          : "purple"
+                    }
+                  >
+                    {target.item.profile_kind === "counterbalance"
+                      ? "Watchout 副驾制衡"
+                      : target.item.profile_kind === "dynamic"
+                        ? "Dynamic 近期重心"
+                        : "Static 长期偏好"}
                   </Badge>
                   <div className="whitespace-pre-wrap rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-4 text-sm leading-relaxed dark:border-zinc-800 dark:bg-zinc-900/60">
                     {target.item.content}
