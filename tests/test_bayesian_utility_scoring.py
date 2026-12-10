@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -126,6 +126,49 @@ class TestBayesianUtilityScoring:
         assert ranked[0].data["popularity_boost"] < 1.0
         assert ranked[0].score < 0.80
 
+    def test_negative_feedback_demotion_persists_for_aged_experiences(self):
+        """Age decay must not erase net-negative feedback demotion on stale cards."""
+        old_updated = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()
+        old_created = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+        stale_bad = _make_item(
+            "stale-bad",
+            score=0.80,
+            recall_count=25,
+            used_count=0,
+            negative_feedback_count=2,
+            updated_at=old_updated,
+            created_at=old_created,
+        )
+        ranked = apply_popularity_boost([stale_bad])
+        assert ranked[0].data["popularity_boost"] <= 0.85
+        assert ranked[0].score < 0.70
+
+    def test_pinned_and_verified_experiences_exempt_from_negative_demotion(self):
+        """Pinned and gold-verified experiences must not be demoted by negative feedback."""
+        pinned = _make_item("pinned-exp", score=0.80, recall_count=10, used_count=0, negative_feedback_count=3)
+        pinned.data["is_pinned"] = True
+        verified = _make_item("verified-exp", score=0.80, recall_count=10, used_count=0, negative_feedback_count=3)
+        verified.data["epistemic_tier"] = "verified"
+
+        ranked = apply_popularity_boost([pinned, verified])
+        for item in ranked:
+            assert item.data["popularity_boost"] >= 1.0
+            assert item.score >= 0.80
+
+    def test_negative_feedback_penalty_monotonic_and_respects_popularity_scale(self):
+        """More negative feedback must never raise boost, and popularity_scale=0 disables demotion."""
+        neg3 = _make_item("neg3", score=0.80, recall_count=25, used_count=3, negative_feedback_count=3)
+        neg4 = _make_item("neg4", score=0.80, recall_count=25, used_count=3, negative_feedback_count=4)
+        ranked = apply_popularity_boost([neg3, neg4])
+        by_id = {item.data["id"]: item for item in ranked}
+        assert by_id["neg4"].data["popularity_boost"] < by_id["neg3"].data["popularity_boost"]
+        assert by_id["neg4"].score < by_id["neg3"].score
+
+        scaled_zero = _make_item("zero-scale", score=0.80, recall_count=10, used_count=0, negative_feedback_count=2)
+        ranked_zero = apply_popularity_boost([scaled_zero], popularity_scale=0.0)
+        assert ranked_zero[0].data["popularity_boost"] == pytest.approx(1.0)
+        assert ranked_zero[0].score == pytest.approx(0.80)
+
 
 class TestFeedbackAndAdoptionLoop:
     """Verify feedback(rating <= 2) and increment_used_count update quality_score & counters."""
@@ -205,3 +248,42 @@ class TestFeedbackAndAdoptionLoop:
         mock_session.execute.assert_awaited_once()
         mock_repo.increment_quality_score.assert_awaited_once_with(exp_uuid, 2.0)
         mock_session.commit.assert_awaited_once()
+
+    def test_high_recall_zero_adoption_penalized_below_one(self):
+        from team_memory.services.search.scoring import apply_popularity_boost
+        from team_memory.services.search.search_pipeline.models import SearchResultItem
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        blackhole = SearchResultItem(
+            data={
+                "id": "blackhole-1",
+                "recall_count": 905,
+                "used_count": 0,
+                "negative_feedback_count": 0,
+                "implicit_positive_count": 0,
+                "implicit_negative_count": 0,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            },
+            score=0.03,
+            similarity=0.75,
+        )
+        pinned = SearchResultItem(
+            data={
+                "id": "pinned-1",
+                "is_pinned": True,
+                "recall_count": 905,
+                "used_count": 0,
+                "negative_feedback_count": 0,
+                "implicit_positive_count": 0,
+                "implicit_negative_count": 0,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            },
+            score=0.03,
+            similarity=0.75,
+        )
+        apply_popularity_boost([blackhole, pinned])
+        assert blackhole.data["popularity_boost"] < 0.65
+        assert pinned.data["popularity_boost"] >= 1.0
+

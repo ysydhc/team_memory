@@ -1,926 +1,889 @@
 {
   "version": 1,
-  "generated_at": "2026-11-25T09:04:17.711261+00:00",
-  "total_queries": 46,
+  "generated_at": "2026-12-10T12:17:56.654798+00:00",
+  "total_queries": 40,
   "project_distribution": {
-    "phone_pilot": 4,
-    "adx_sdk_ios": 4,
-    "adx_sdk_android": 3,
-    "team_memory": 3,
-    "agent_common": 3,
-    "ios_qa_master_suite_c28ecb84cde6": 3,
+    "adx_sdk_android": 2,
+    "adx_sdk_ios": 2,
+    "*": 2,
+    "phone_pilot": 2,
+    "agent_common": 2,
+    "ad_learning": 2,
+    "team_memory": 2,
+    "inapp_sdk_kit": 2,
+    "learning_more": 2,
+    "inapp_all": 2,
+    "inapp_adx": 2,
+    "team_doc": 2,
+    "inapp_jump": 2,
     "superagent": 2,
-    "android_llog_post_cr_ae0b35d25bd3": 1,
-    "chat_ios": 1,
-    "learning_more": 1,
-    "audit_worker_latency_0da5c385c1d6": 1,
-    "android_fixture_icafe_cr_6b2a31c2bb1e": 1,
-    "ios_demo_cloud_commits_10779dcc962d": 1,
-    "fix_android_fixture_path_76eb9e25bbfc": 1,
-    "emoji_page_map_3ceef5975028": 1,
-    "finish_ios_g2_acceptance_ce7e92979903": 1,
-    "ios_g2_cloud_acceptance_58450050e7d6": 1,
-    "install_onetool_top5_skills_982b617ee55f": 1,
-    "split_ios_three_commits_1063e7b3dbc0": 1,
-    "spec_copilot_icafe_commit_efd762d858bb": 1,
-    "fix_biz9_drawer_popup_18b5b79bfbfe": 1,
-    "fix_board_media_viewer_926365637159": 1,
-    "ios_endcard_guide_banner_b4d6a5535fd9": 1,
-    "inapp_all": 1,
-    "ad_learning": 1
+    "chat_ios": 2,
+    "sample_android": 2,
+    "inapp_game_crystal_mist": 1,
+    "memguard": 1,
+    "admaster_sdk_spec": 1,
+    "schulte_grid": 1,
+    "go_simeji_msgdc": 1,
+    "meditation_app": 1,
+    "inapp_sdk": 1,
+    "inapp_dsp": 1
   },
   "queries": [
     {
       "id": "gs_001",
-      "project": "phone_pilot",
-      "query": "phone_pilot 产品文档 架构 功能 web scene restore",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "0a4089c7-0ed7-4451-9368-9253f3f2f58d",
-        "73bcc4f4-f732-4502-b8c8-c8ef4ff8b4a3"
-      ],
-      "candidate_previews": [
-        {
-          "id": "0a4089c7-0ed7-4451-9368-9253f3f2f58d",
-          "score": 0.0303,
-          "title": "PhonePilot v0.12.0 极速人工验收视图 v4.0、可插拔 AcceptanceProfile 架构解耦与长录屏分段合并发布"
-        },
-        {
-          "id": "73bcc4f4-f732-4502-b8c8-c8ef4ff8b4a3",
-          "score": 0.0297,
-          "title": "phone_pilot 通用层次化状态图架构升级（灰盒路由内省 + 骨架Jaccard同构归并 + 滚屏视口拼接 + 等价触发器折叠）"
-        }
-      ],
-      "bucket": "multihop_arch"
-    },
-    {
-      "id": "gs_002",
-      "project": "adx_sdk_ios",
-      "query": "TopOn AnyThinkiOS Mediation 编译",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "c7061c4d-8553-4aec-9205-40d5b2d0b8a2"
-      ],
-      "candidate_previews": [
-        {
-          "id": "c7061c4d-8553-4aec-9205-40d5b2d0b8a2",
-          "score": 0.0332,
-          "title": "iOS TopOn (AnyThink) Mediation Adapter 完整实现与 GAD/MAX bid_floor 对齐及冷启动开屏自动化避坑"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_003",
       "project": "adx_sdk_android",
-      "query": "激励视频 缓存 isAdReady ANR CacheEngine LruDiskCache",
-      "freq": 1,
-      "used_hits": 1,
+      "query": "iOS clang syntax check failed ADMBannerHtmlTests.m",
+      "freq": 3,
+      "used_hits": 2,
       "expected_ids": [
-        "15b742e2-2182-4bb6-bb39-822ae8ef0f4c"
+        "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4"
       ],
       "candidate_previews": [
         {
-          "id": "15b742e2-2182-4bb6-bb39-822ae8ef0f4c",
-          "score": 0.0286,
-          "title": "Android 激励视频 SDK isAdReady 误报 no cache 与视频预缓存失效修复"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_004",
-      "project": "team_memory",
-      "query": "2.0.40 发版 Release Gate 全量自动化验收",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "dda1c26d-848b-4329-884d-2426e835ca56"
-      ],
-      "candidate_previews": [
-        {
-          "id": "dda1c26d-848b-4329-884d-2426e835ca56",
-          "score": 0.0414,
-          "title": "2.0.40 发版 Release Gate 全量自动化验收"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_005",
-      "project": "agent_common",
-      "query": "使用一下我们的agent，从头开始玩doll shooter，model使用gemini 3.8 Flash，需要进行录屏+评估Agent整体的效果 (a471012d-2fb6-49a2-8dd9-108a4d5901c7 session_id created_at)",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "1c850837-ec9e-4e94-8bcf-98325bb6d277"
-      ],
-      "candidate_previews": [
-        {
-          "id": "1c850837-ec9e-4e94-8bcf-98325bb6d277",
-          "score": 0.0165,
-          "title": "Doll Shooter Unity 3D 游戏自动化游玩与高频广告自愈验收实践"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_006",
-      "project": "ios_qa_master_suite_c28ecb84cde6",
-      "query": "adx-sdk-ios 全量验收 481 511 EndCard 云控",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0"
-      ],
-      "candidate_previews": [
-        {
-          "id": "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0",
-          "score": 3.3756,
-          "title": "iOS ADX SDK 聚合集成验证与典型上报缺陷修复"
-        }
-      ],
-      "bucket": "multihop_arch"
-    },
-    {
-      "id": "gs_007",
-      "project": "superagent",
-      "query": "adx-sdk-android release gate screenrecord",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "dda1c26d-848b-4329-884d-2426e835ca56"
-      ],
-      "candidate_previews": [
-        {
-          "id": "dda1c26d-848b-4329-884d-2426e835ca56",
-          "score": 0.0223,
-          "title": "2.0.40 发版 Release Gate 全量自动化验收"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_008",
-      "project": "android_llog_post_cr_ae0b35d25bd3",
-      "query": "InAppDSP-4466 llog 启动日志 ReportManager",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "2b92e013-ac5b-413d-9cf0-bf1462927aee",
-        "c364df4b-899d-4b81-bdd0-3ef1dab00480"
-      ],
-      "candidate_previews": [
-        {
-          "id": "2b92e013-ac5b-413d-9cf0-bf1462927aee",
-          "score": 0.0321,
-          "title": "[Pre-CR-Gate Passed] . (346917ef1): InAppDSP-4466 [Feature] 启动日志接口升级为 POST 加密上报及扩展字段收集"
-        },
-        {
-          "id": "c364df4b-899d-4b81-bdd0-3ef1dab00480",
-          "score": 0.0307,
-          "title": "启动日志升级必须保留原有GET接口与新增POST加密接口双发兼容"
-        },
-        {
-          "id": "db014ea8-a8a6-4cd1-b899-841a235f34f6",
-          "score": 0.0277,
-          "title": "AdMaster SDK 启动日志接口升级为 POST 加密上报及扩展字段收集 (InAppDSP-4466)"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_009",
-      "project": "chat_ios",
-      "query": "Xcode A build only device cannot be used to run this target simulator destination",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "0c1c1f05-2443-4227-9cdc-659aa10ef42c"
-      ],
-      "candidate_previews": [
-        {
-          "id": "0c1c1f05-2443-4227-9cdc-659aa10ef42c",
-          "score": 0.0105,
-          "title": "iOS模拟器simctl路径解析与WDA启动验证"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_010",
-      "project": "learning_more",
-      "query": "dsh目前因为数据库被删除了，需要恢复，帮我操作一下",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "005a8e3e-a730-49cf-977a-82056339a31f"
-      ],
-      "candidate_previews": [
-        {
-          "id": "005a8e3e-a730-49cf-977a-82056339a31f",
-          "score": 0.0129,
-          "title": "DSH网关大body排查与256k安全压缩水位"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_011",
-      "project": "audit_worker_latency_0da5c385c1d6",
-      "query": "DSH worker 执行耗时 模型重试 prepare",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "005a8e3e-a730-49cf-977a-82056339a31f",
-        "67bb1058-bb4d-4e9b-8afb-46373470d35d"
-      ],
-      "candidate_previews": [
-        {
-          "id": "005a8e3e-a730-49cf-977a-82056339a31f",
-          "score": 0.0181,
-          "title": "DSH网关大body排查与256k安全压缩水位"
-        },
-        {
-          "id": "67bb1058-bb4d-4e9b-8afb-46373470d35d",
-          "score": 0.0162,
-          "title": "GBU五模型生图CLI路由探测与单次实测"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_012",
-      "project": "android_fixture_icafe_cr_6b2a31c2bb1e",
-      "query": "Android E2E atomic_ops fixture iCafe iCode",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "10c28ec8-9469-40ed-8b26-365e6eafe0af"
-      ],
-      "candidate_previews": [
-        {
-          "id": "10c28ec8-9469-40ed-8b26-365e6eafe0af",
-          "score": 0.0256,
-          "title": "Android E2E 样本 loader 隔离修复与离线验证（未提交）"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_013",
-      "project": "ios_demo_cloud_commits_10779dcc962d",
-      "query": "iOS Houyi Funnel DEBUG localhost endpoint generation",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "1d7194b1-3c71-46e3-9455-cb80e625442e",
-        "5c0e41b1-a538-4b63-aebd-a3b7df88218b"
-      ],
-      "candidate_previews": [
-        {
-          "id": "1d7194b1-3c71-46e3-9455-cb80e625442e",
-          "score": 0.9263,
-          "title": "iOS G2 HTTP三维验收52子场景通过"
-        },
-        {
-          "id": "5c0e41b1-a538-4b63-aebd-a3b7df88218b",
-          "score": 0.6175,
-          "title": "iOS 广告 SDK 全生命周期漏斗监控常量与枚举实现"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_014",
-      "project": "emoji_page_map_3ceef5975028",
-      "query": "Redmi Emoji Keyboard 拓扑",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "26fff63d-07c8-42d1-98ff-2c4c73b55b5c"
-      ],
-      "candidate_previews": [
-        {
-          "id": "26fff63d-07c8-42d1-98ff-2c4c73b55b5c",
-          "score": 0.0256,
-          "title": "Redmi Emoji Keyboard 授权续探与键盘弹窗视觉定位"
-        }
-      ],
-      "bucket": "multihop_arch"
-    },
-    {
-      "id": "gs_015",
-      "project": "finish_ios_g2_acceptance_ce7e92979903",
-      "query": "WDA iOS URL Scheme 打开 pixel point scale",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "7a5616eb-d50a-4e04-98fd-59d94aa28d06"
-      ],
-      "candidate_previews": [
-        {
-          "id": "7a5616eb-d50a-4e04-98fd-59d94aa28d06",
-          "score": 0.0217,
-          "title": "phone_pilot 对齐 iOS：四类平台差异的系统性适配方案"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_016",
-      "project": "ios_g2_cloud_acceptance_58450050e7d6",
-      "query": "iOS AdMasterSDK.h file not found workspace build",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "8f937ca5-9cb6-418e-8b05-401f33f723a9"
-      ],
-      "candidate_previews": [
-        {
-          "id": "8f937ca5-9cb6-418e-8b05-401f33f723a9",
-          "score": 0.0291,
-          "title": "AdMasterSDK 跨版本升级 2.x 开屏广告接口不兼容报错排查与适配"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_017",
-      "project": "install_onetool_top5_skills_982b617ee55f",
-      "query": "OneTool skills 渐进式披露 安装",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "186c4196-3681-46b6-a3e2-1587dcfd99e9"
-      ],
-      "candidate_previews": [
-        {
-          "id": "186c4196-3681-46b6-a3e2-1587dcfd99e9",
-          "score": 0.0216,
-          "title": "整机Skills体系治理与learning全局化及核心技能本土化激活"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_018",
-      "project": "split_ios_three_commits_1063e7b3dbc0",
-      "query": "iCafeCodingAgent create_card_new adx-sdk 510 sdk_exp",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "23310a73-0d68-42d5-8dd9-5266fe3652a6"
-      ],
-      "candidate_previews": [
-        {
-          "id": "23310a73-0d68-42d5-8dd9-5266fe3652a6",
-          "score": 0.0227,
-          "title": "iOS全生命周期状态机跨轮控制器来源隔离、开屏流式CACHING呈现解耦与点击编码分离"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_019",
-      "project": "spec_copilot_icafe_commit_efd762d858bb",
-      "query": "adx-sdk-ios P105 req_id WKNavigation cancellation XCTest runner",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0"
-      ],
-      "candidate_previews": [
-        {
-          "id": "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0",
-          "score": 0.0191,
-          "title": "iOS ADX SDK 聚合集成验证与典型上报缺陷修复"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_020",
-      "project": "ios_endcard_guide_banner_b4d6a5535fd9",
-      "query": "adx-sdk-ios NSObject runAllTests XCTest EndCard guide banner",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0"
-      ],
-      "candidate_previews": [
-        {
-          "id": "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0",
-          "score": 0.02,
-          "title": "iOS ADX SDK 聚合集成验证与典型上报缺陷修复"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_021",
-      "project": "inapp_all",
-      "query": "phone_pilot e2e release gate ios android",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "ad643626-1c98-4c2d-a110-65e8aec6940c"
-      ],
-      "candidate_previews": [
-        {
-          "id": "ad643626-1c98-4c2d-a110-65e8aec6940c",
-          "score": 0.0244,
-          "title": "phone_pilot 0.7.0：三端移动自动化能力对齐与 PyPI 发布"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_022",
-      "project": "ad_learning",
-      "query": "跑一次 /release-gate , 作为2.0.40发布版本的检验",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "06320df7-4a8b-4a6f-8ec5-d2c007cc0e87"
-      ],
-      "candidate_previews": [
-        {
-          "id": "06320df7-4a8b-4a6f-8ec5-d2c007cc0e87",
-          "score": 0.0218,
-          "title": "Release Gate 发版门禁八大维度综合调优"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_023",
-      "project": "team_memory",
-      "query": "TeamMemory 每日巡检 健康检查 自愈 make health",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "f946ec45-00c2-4c05-95c2-9eaf41b71218"
-      ],
-      "candidate_previews": [
-        {
-          "id": "f946ec45-00c2-4c05-95c2-9eaf41b71218",
-          "score": 0.0376,
-          "title": "TeamMemory 工作日巡检自动化与全栈稳定性运维矩阵（Automations Sidecar）"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_024",
-      "project": "agent_common",
-      "query": "e2e_hub CANONICAL_RECIPES test_release_gate E2E coverage audit",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "61e5ed54-5760-4290-966f-bd387bb1b6da",
-        "604cb99c-3ba8-4a3e-bd0c-37297b8754f9"
-      ],
-      "candidate_previews": [
-        {
-          "id": "61e5ed54-5760-4290-966f-bd387bb1b6da",
-          "score": 0.0258,
-          "title": "双端 E2E 零脚本通用执行器、双端矩阵同步门禁、视觉防裁剪 2.0 与三档分级门禁体系"
-        },
-        {
-          "id": "604cb99c-3ba8-4a3e-bd0c-37297b8754f9",
-          "score": 0.0228,
-          "title": "跨端SDK自动化验收、极速审片台与真机一键现场复原五轮架构收敛与避坑指南"
-        },
-        {
-          "id": "dda1c26d-848b-4329-884d-2426e835ca56",
-          "score": 0.0147,
-          "title": "2.0.40 发版 Release Gate 全量自动化验收"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_025",
-      "project": "ios_qa_master_suite_c28ecb84cde6",
-      "query": "iOS G2 fullscreen MockSession evidence WDA",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0",
-        "b7277e45-0cfb-4ef8-a457-4bf35f343b05"
-      ],
-      "candidate_previews": [
-        {
-          "id": "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0",
-          "score": 1.8765,
-          "title": "iOS ADX SDK 聚合集成验证与典型上报缺陷修复"
-        },
-        {
-          "id": "b7277e45-0cfb-4ef8-a457-4bf35f343b05",
-          "score": 1.9374,
-          "title": "adx-sdk-ios iCode 静态扫描规则（OC011/OC032/OC033/OC034/OC037）与聚合 Adapter 零二进制提交规范"
-        }
-      ],
-      "bucket": "semantic_qa"
-    },
-    {
-      "id": "gs_026",
-      "project": "superagent",
-      "query": "ios e2e automation release-gate phone-pilot xctest",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "dda1c26d-848b-4329-884d-2426e835ca56",
-        "7a5616eb-d50a-4e04-98fd-59d94aa28d06"
-      ],
-      "candidate_previews": [
-        {
-          "id": "dda1c26d-848b-4329-884d-2426e835ca56",
-          "score": 0.0181,
-          "title": "2.0.40 发版 Release Gate 全量自动化验收"
-        },
-        {
-          "id": "7a5616eb-d50a-4e04-98fd-59d94aa28d06",
-          "score": 0.0171,
-          "title": "phone_pilot 对齐 iOS：四类平台差异的系统性适配方案"
-        },
-        {
-          "id": "61096cd5-402f-487b-ba7a-aadd96df934a",
-          "score": 0.0169,
-          "title": "phone_pilot v0.9.0 发布：HarmonyOS/iOS 深度增强与验证"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_027",
-      "project": "adx_sdk_ios",
-      "query": "e2e release gate coverage android ios自动化验收",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "dda1c26d-848b-4329-884d-2426e835ca56"
-      ],
-      "candidate_previews": [
-        {
-          "id": "dda1c26d-848b-4329-884d-2426e835ca56",
-          "score": 0.0263,
-          "title": "2.0.40 发版 Release Gate 全量自动化验收"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_028",
-      "project": "team_memory",
-      "query": "release-gate phone_pilot 自动化验收 E2E 真机门禁 提效 adx-sdk-android",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "dda1c26d-848b-4329-884d-2426e835ca56"
-      ],
-      "candidate_previews": [
-        {
-          "id": "dda1c26d-848b-4329-884d-2426e835ca56",
-          "score": 0.0253,
-          "title": "2.0.40 发版 Release Gate 全量自动化验收"
-        }
-      ],
-      "bucket": "multihop_arch"
-    },
-    {
-      "id": "gs_029",
-      "project": "agent_common",
-      "query": "spec-copilot 技能模块化 自适应验收",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "12772735-b3f1-4853-8bb1-be860d79345a"
-      ],
-      "candidate_previews": [
-        {
-          "id": "12772735-b3f1-4853-8bb1-be860d79345a",
-          "score": 0.0209,
-          "title": "spec-copilot 跨端开发提速：看门狗、DAG 并行与轻量验证改造"
-        }
-      ],
-      "bucket": "multihop_arch"
-    },
-    {
-      "id": "gs_030",
-      "project": "ios_qa_master_suite_c28ecb84cde6",
-      "query": "iOS Simulator deployment target 12.0 15.0 Xcode",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0"
-      ],
-      "candidate_previews": [
-        {
-          "id": "6080b8d8-4b2f-4ea9-b11c-1b780fe7fff0",
-          "score": 0.0219,
-          "title": "iOS ADX SDK 聚合集成验证与典型上报缺陷修复"
-        }
-      ],
-      "bucket": "recency_release"
-    },
-    {
-      "id": "gs_031",
-      "project": "phone_pilot",
-      "query": "phone_pilot web 8686 ERR_CONNECTION_REFUSED scene_restore production_hardening report.html",
-      "freq": 1,
-      "used_hits": 0,
-      "expected_ids": [
-        "0a4089c7-0ed7-4451-9368-9253f3f2f58d"
-      ],
-      "candidate_previews": [
-        {
-          "id": "0a4089c7-0ed7-4451-9368-9253f3f2f58d",
-          "score": 0.0248,
-          "title": "PhonePilot v0.12.0 极速人工验收视图 v4.0、可插拔 AcceptanceProfile 架构解耦与长录屏分段合并发布"
-        }
-      ],
-      "bucket": "exact_identifier"
-    },
-    {
-      "id": "gs_032",
-      "project": "team_memory",
-      "bucket": "semantic_qa",
-      "query": "终端里按 Cmd+F 搜索框无法粘贴或复制怎么解决",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "f9477ee4-1005-434e-bc7c-d44c7720f409"
-      ],
-      "candidate_previews": [
-        {
-          "id": "f9477ee4-1005-434e-bc7c-d44c7720f409",
-          "score": 1.0,
-          "title": "Ghostty 1.3.1 Cmd+F 搜索框内无法 Cmd+V 粘贴 / Cmd+C 复制的根因与修复"
+          "id": "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+          "score": 0.024,
+          "title": "InApp-All 双端 SDK 极速语法检查、跨端协议对齐核查与 E2E 新鲜度门禁快捷工作流"
         }
       ]
     },
     {
-      "id": "gs_033",
-      "project": "rime_squirrel_optimization",
-      "bucket": "semantic_qa",
-      "query": "Mac 上中文输入法打字卡顿掉字怎么调优",
-      "freq": 1,
-      "used_hits": 1,
+      "id": "gs_002",
+      "project": "adx_sdk_ios",
+      "query": "iOS clang syntax check failed ADMDemoCloudAndLifecycleTests.m",
+      "freq": 3,
+      "used_hits": 2,
       "expected_ids": [
-        "80c132b2-6287-4867-ac7c-599751dc08e3"
+        "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+        "5240764b-c8e2-4ec1-b8d0-d369d61ec826"
       ],
       "candidate_previews": [
         {
+          "id": "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+          "score": 0.0283,
+          "title": "InApp-All 双端 SDK 极速语法检查、跨端协议对齐核查与 E2E 新鲜度门禁快捷工作流"
+        },
+        {
+          "id": "5240764b-c8e2-4ec1-b8d0-d369d61ec826",
+          "score": 0.0209,
+          "title": "adx-sdk-ios 运行 XCTest 报静态库过期未联编问题修复"
+        }
+      ]
+    },
+    {
+      "id": "gs_003",
+      "project": "*",
+      "query": "adx-sdk-999 agent-common",
+      "freq": 10,
+      "used_hits": 0,
+      "expected_ids": [
+        "37b06c87-e468-4f7d-9e47-bda40d4220a9",
+        "0f6df8dd-0d51-43d5-b242-8511760be6de"
+      ],
+      "candidate_previews": [
+        {
+          "id": "37b06c87-e468-4f7d-9e47-bda40d4220a9",
+          "score": 0.0477,
+          "title": "[adx-sdk-999] Blueprint 3.1 Verified Delivery (agent-common)"
+        },
+        {
+          "id": "0f6df8dd-0d51-43d5-b242-8511760be6de",
+          "score": 0.0264,
+          "title": "[Pre-CR-Gate Passed] agent-common (1cb3dd4): adx-sdk-559 [Feature] 增补跨仓压缩水位提醒并支持门禁离线与远端一体化预检"
+        }
+      ]
+    },
+    {
+      "id": "gs_004",
+      "project": "phone_pilot",
+      "query": "百度知识库 Markdown 文档与在线流程图双向同步方案",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "1981509a-aeee-4fb4-b172-280fb6a7f2ca",
+        "38657893-5c01-401b-a533-42b8ebce9f0c"
+      ],
+      "candidate_previews": [
+        {
+          "id": "1981509a-aeee-4fb4-b172-280fb6a7f2ca",
+          "score": 0.068,
+          "title": "百度知识库 Markdown 文档与在线流程图双向同步方案"
+        },
+        {
+          "id": "38657893-5c01-401b-a533-42b8ebce9f0c",
+          "score": 0.0187,
+          "title": "构建 visual-tech-doc 视觉优先技术文档 Skill 并落地 adx-sdk-android 三大核心架构文档"
+        }
+      ]
+    },
+    {
+      "id": "gs_005",
+      "project": "agent_common",
+      "query": "spec-copilot v4.4 meter sliced impllist acceptance report",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "5679755c-4087-4937-827f-0762d589cc53"
+      ],
+      "candidate_previews": [
+        {
+          "id": "5679755c-4087-4937-827f-0762d589cc53",
+          "score": 0.0438,
+          "title": "Spec-Copilot v4.3.0：S/M/L 三档量体路由、PM×Design×Dev×QA 四席同审与防降标验收门禁"
+        }
+      ]
+    },
+    {
+      "id": "gs_006",
+      "project": "ad_learning",
+      "query": "personal_memories persona profile_kind AutoDream dream consolidation",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "c5a5393f-3fac-487b-a2a6-6d8f9e454610",
+        "04aa2076-bcba-44aa-b1b2-9e4cd20e480f"
+      ],
+      "candidate_previews": [
+        {
+          "id": "c5a5393f-3fac-487b-a2a6-6d8f9e454610",
+          "score": 0.0167,
+          "title": "实现个人记忆/个人扩写 Web API 与页面并新增单元测试"
+        },
+        {
+          "id": "04aa2076-bcba-44aa-b1b2-9e4cd20e480f",
+          "score": 0.0115,
+          "title": "TeamMemory 三大知识库（经验/归档/画像）后台数据质量治理与常驻巡检闭环"
+        }
+      ]
+    },
+    {
+      "id": "gs_007",
+      "project": "team_memory",
+      "query": "baseline optimization 基线对照",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "b9951b1b-cc4b-4993-ab48-15220d7afa84"
+      ],
+      "candidate_previews": [
+        {
+          "id": "b9951b1b-cc4b-4993-ab48-15220d7afa84",
+          "score": 0.0332,
+          "title": "TeamMemory 自动反馈与归因闭环优化（P0-P2）与基线对照"
+        }
+      ]
+    },
+    {
+      "id": "gs_008",
+      "project": "inapp_sdk_kit",
+      "query": "iOS clang syntax check failed ADMPlayableAdsTests.m",
+      "freq": 5,
+      "used_hits": 4,
+      "expected_ids": [
+        "8d0fd43a-7706-4c57-90a0-1e1995470fee",
+        "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4"
+      ],
+      "candidate_previews": [
+        {
+          "id": "8d0fd43a-7706-4c57-90a0-1e1995470fee",
+          "score": 0.0283,
+          "title": "[adx-sdk-575] Blueprint 3.1 Verified Delivery (adx-sdk-ios)"
+        },
+        {
+          "id": "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+          "score": 0.0314,
+          "title": "InApp-All 双端 SDK 极速语法检查、跨端协议对齐核查与 E2E 新鲜度门禁快捷工作流"
+        },
+        {
+          "id": "5240764b-c8e2-4ec1-b8d0-d369d61ec826",
+          "score": 0.0215,
+          "title": "adx-sdk-ios 运行 XCTest 报静态库过期未联编问题修复"
+        }
+      ]
+    },
+    {
+      "id": "gs_009",
+      "project": "learning_more",
+      "query": "鼠须管，我需要支持按下ctl按键，针对当前输入的词的英文进行深度解读",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "ab062cd4-1610-41c0-a051-51cc91ff4a12",
+        "54cc3d10-e47f-493e-a117-ae8155fe0447"
+      ],
+      "candidate_previews": [
+        {
+          "id": "ab062cd4-1610-41c0-a051-51cc91ff4a12",
+          "score": 0.0213,
+          "title": "鼠须管 (Rime 雾凇拼音) Lua 程序员工具链优先级排布、数字后自动半角标点与热部署避坑指南"
+        },
+        {
+          "id": "54cc3d10-e47f-493e-a117-ae8155fe0447",
+          "score": 0.0194,
+          "title": "解决鼠须管上屏后快速打下一个词首字符被吞（丢键）的根因与优化方案"
+        },
+        {
           "id": "80c132b2-6287-4867-ac7c-599751dc08e3",
-          "score": 1.0,
+          "score": 0.0192,
           "title": "macOS 鼠须管 (Squirrel) + 雾凇拼音 (Rime) 全链路性能调优与故障归档"
         }
       ]
     },
     {
-      "id": "gs_034",
-      "project": "adx_sdk_android",
-      "bucket": "semantic_qa",
-      "query": "怎么区分广告点击是直接拉起目标应用还是跳转应用商店",
+      "id": "gs_010",
+      "project": "inapp_all",
+      "query": "LaunchAgent git fetch daily sync worktree safety",
       "freq": 1,
       "used_hits": 1,
       "expected_ids": [
-        "2d506597-87bc-42a7-9d7d-c577b1e64b04"
+        "e80b6781-7ec7-4e4b-a840-8b883ab567aa",
+        "79caf44f-4d90-47fa-a47f-03911961460a"
       ],
       "candidate_previews": [
         {
-          "id": "2d506597-87bc-42a7-9d7d-c577b1e64b04",
-          "score": 1.0,
-          "title": "Android广告SDK点击跳转去向（直开App与应用商店）埋点上报口径区分与识别"
+          "id": "e80b6781-7ec7-4e4b-a840-8b883ab567aa",
+          "score": 0.0213,
+          "title": "spec-copilot 验收后建卡与本地 Commit 四件套交付"
+        },
+        {
+          "id": "79caf44f-4d90-47fa-a47f-03911961460a",
+          "score": 0.021,
+          "title": "biz9 iOS尾帧引导条本地验收与工作流摩擦"
+        },
+        {
+          "id": "435f5612-e846-44f4-be4a-2cf4ef7c3f94",
+          "score": 0.0209,
+          "title": "dsh-superagent 官方设计哲学与 InApp-All 零心智负担 (Zero-Cognitive-Load) 工作流范式"
+        }
+      ]
+    },
+    {
+      "id": "gs_011",
+      "project": "inapp_adx",
+      "query": "ADX Tracking Split 101 104",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "9528adfd-8665-4ac2-9da2-7135867c7d64",
+        "fb750549-6030-44d3-8b88-77e861899c0f"
+      ],
+      "candidate_previews": [
+        {
+          "id": "9528adfd-8665-4ac2-9da2-7135867c7d64",
+          "score": 0.0368,
+          "title": "inapp-adx SDK样式实验(sdk_exp)新增campaign_ids与developer_ids白名单过滤实现与契约更新"
+        },
+        {
+          "id": "fb750549-6030-44d3-8b88-77e861899c0f",
+          "score": 0.0267,
+          "title": "inapp-adx 与 adx-neo 全链路沙盒构建与线上真实日志回放指南"
+        },
+        {
+          "id": "701e42c9-f5c2-4e78-9ab3-d37d9080d045",
+          "score": 0.0232,
+          "title": "Android ADX SDK 埋点上报字段扩展架构决策：固定列与 Ext JSON 混合模式"
+        }
+      ]
+    },
+    {
+      "id": "gs_012",
+      "project": "team_doc",
+      "query": "请使用 spec-copilot 帮我优化 CLI 状态监控工具",
+      "freq": 2,
+      "used_hits": 0,
+      "expected_ids": [
+        "26d3bd3d-c0c4-45db-bae9-d0463f7a8537",
+        "924f8d3d-30ca-4536-a237-bf7762b3967d"
+      ],
+      "candidate_previews": [
+        {
+          "id": "26d3bd3d-c0c4-45db-bae9-d0463f7a8537",
+          "score": 0.0267,
+          "title": "tm-cli status 与 watch 四平面全景实时监控看板实现"
+        },
+        {
+          "id": "924f8d3d-30ca-4536-a237-bf7762b3967d",
+          "score": 0.0135,
+          "title": "ADX SDK 生命周期状态机 CACHING 与 READY 调用时序冲突修复"
+        }
+      ]
+    },
+    {
+      "id": "gs_013",
+      "project": "inapp_jump",
+      "query": "inapp-jump devbox 开发机 登录 环境 docker",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "77c987b7-ba34-4ea2-a291-b682d690fef7",
+        "1063c351-a21c-44b8-abce-7304ca5d04e4"
+      ],
+      "candidate_previews": [
+        {
+          "id": "77c987b7-ba34-4ea2-a291-b682d690fef7",
+          "score": 0.0287,
+          "title": "inapp-jump 开发机 (devbox) 部署、iCode SSH 权限排障与 Android 真机双隧道联调指南"
+        },
+        {
+          "id": "1063c351-a21c-44b8-abce-7304ca5d04e4",
+          "score": 0.0286,
+          "title": "inapp-jump 开发机 (devbox) 部署、iCode SSH 权限排障与 Android 真机双隧道联调指南"
+        }
+      ]
+    },
+    {
+      "id": "gs_014",
+      "project": "superagent",
+      "query": "[联合专项] 在 Android SDK 中新增哥伦布(Columbus) SDK 独立 Demo Module App 及真机 E2E 闭环 新建卡片（icafe）+ commit & push到远程",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "9bbf917b-a520-45a3-a45d-5effaddbf4a3",
+        "9528adfd-8665-4ac2-9da2-7135867c7d64"
+      ],
+      "candidate_previews": [
+        {
+          "id": "9bbf917b-a520-45a3-a45d-5effaddbf4a3",
+          "score": 0.0435,
+          "title": "AdMaster SDK 归因上报 v3.0 多商店合并：真机 MMKV 状态重置与异步防重锁生命周期"
+        },
+        {
+          "id": "9528adfd-8665-4ac2-9da2-7135867c7d64",
+          "score": 0.0378,
+          "title": "inapp-adx SDK样式实验(sdk_exp)新增campaign_ids与developer_ids白名单过滤实现与契约更新"
+        },
+        {
+          "id": "8962c42b-e952-4547-bf7b-0e2c24cd6722",
+          "score": 0.0343,
+          "title": "Android SDK 竞价反馈闭环中 OpenRTB 宏替换与竞败归因实现"
+        }
+      ]
+    },
+    {
+      "id": "gs_015",
+      "project": "chat_ios",
+      "query": "我想知道命中的是Unit Id是ceae548bad08c595 还是 eab7c0df31de2590，这个有办法从日志看到吗？ (b686-f61eb84c583e session_id created_at applovin 哪个配置)",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "1dccdd24-8e4c-4d5e-83a3-d6184d5a9e47"
+      ],
+      "candidate_previews": [
+        {
+          "id": "1dccdd24-8e4c-4d5e-83a3-d6184d5a9e47",
+          "score": 0.0213,
+          "title": "AppLovin Max Adapter 视频四分位打点缺失排查与修复"
+        }
+      ]
+    },
+    {
+      "id": "gs_016",
+      "project": "sample_android",
+      "query": "FunnelExtField switchon",
+      "freq": 18,
+      "used_hits": 0,
+      "expected_ids": [
+        "2cb62f69-bbda-43a7-ad6c-156b96d00626"
+      ],
+      "candidate_previews": [
+        {
+          "id": "2cb62f69-bbda-43a7-ad6c-156b96d00626",
+          "score": 0.0102,
+          "title": "AdMaster Android SDK 用户主动强杀 App (lifecycle_interrupt / user_kill) 数仓查询与字段映射"
+        }
+      ]
+    },
+    {
+      "id": "gs_017",
+      "project": "inapp_game_crystal_mist",
+      "query": "mac memory disk cleanup optimization gradle xcode cache",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "d2dec0ac-9b2d-429a-a4ed-0bb03f8aff35",
+        "6e535ad9-b2c8-4aeb-adb4-40b67dd3eb82"
+      ],
+      "candidate_previews": [
+        {
+          "id": "d2dec0ac-9b2d-429a-a4ed-0bb03f8aff35",
+          "score": 0.0203,
+          "title": "Unity EDM4U Android Resolver 提示 Resolver not enabled 未切换目标平台修复"
+        },
+        {
+          "id": "6e535ad9-b2c8-4aeb-adb4-40b67dd3eb82",
+          "score": 0.0173,
+          "title": "iOS click_result sdk_exp接线验证与真实Native重建契约"
+        },
+        {
+          "id": "f40a9adc-ceeb-4da1-a8fe-de9b05a8bb05",
+          "score": 0.0162,
+          "title": "卡片-iOS UI架构"
+        }
+      ]
+    },
+    {
+      "id": "gs_018",
+      "project": "memguard",
+      "query": "MemGuard Darwin PRIO_DARWIN_BG AI裁判 小兔子",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "5f4ed613-73b0-4442-8e1c-9e184d88af9d"
+      ],
+      "candidate_previews": [
+        {
+          "id": "5f4ed613-73b0-4442-8e1c-9e184d88af9d",
+          "score": 0.0257,
+          "title": "MemGuard v2.0：原生菜单栏兔子悬停浮窗、双端模拟器深水区瘦身、端口急救箱与网页暂存箱"
+        }
+      ]
+    },
+    {
+      "id": "gs_019",
+      "project": "admaster_sdk_spec",
+      "query": "playable mraid 交互图 需求列表",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "dcc4ef0c-7ef1-4f0a-9f49-c9d478fa5dcf"
+      ],
+      "candidate_previews": [
+        {
+          "id": "dcc4ef0c-7ef1-4f0a-9f49-c9d478fa5dcf",
+          "score": 0.3447,
+          "title": "主流广告 SDK 提 CTR/CVR 手段全景调研与 InApp 双端 SDK 落地路线图 (task-11)"
+        }
+      ]
+    },
+    {
+      "id": "gs_020",
+      "project": "schulte_grid",
+      "query": "Crystal Mist AppExplorer UIKnowledgeGraph 拓扑图 3消游戏",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "9662035f-007a-4418-b289-c9a336877593"
+      ],
+      "candidate_previews": [
+        {
+          "id": "9662035f-007a-4418-b289-c9a336877593",
+          "score": 0.0213,
+          "title": "快节奏注意力训练游戏中的瞬态非遮挡水波纹反馈设计"
+        }
+      ]
+    },
+    {
+      "id": "gs_021",
+      "project": "go_simeji_msgdc",
+      "query": "读取一下这个代码库，确认一下应该怎么给uid（bee）写尾号是0-3的正则表达式",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "defb0e0b-a0f9-4b73-a41c-4a4c7dadd628"
+      ],
+      "candidate_previews": [
+        {
+          "id": "defb0e0b-a0f9-4b73-a41c-4a4c7dadd628",
+          "score": 0.0285,
+          "title": "鸿蒙应用自动跳过广告脚本正则匹配优化"
+        }
+      ]
+    },
+    {
+      "id": "gs_022",
+      "project": "meditation_app",
+      "query": "冥想 App 音频播放与界面交互状态",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "4b7603f7-d160-43ca-bf0b-c3769054e1fc"
+      ],
+      "candidate_previews": [
+        {
+          "id": "4b7603f7-d160-43ca-bf0b-c3769054e1fc",
+          "score": 0.0115,
+          "title": "Android 插屏广告跳过按钮视觉倒计时与视频播放进度脱节导致点击无效修复"
+        }
+      ]
+    },
+    {
+      "id": "gs_023",
+      "project": "inapp_sdk",
+      "query": "InApp SDK 广告初始化与回调处理",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "0550397a-c545-4388-8692-178ffc14c91f",
+        "d9de4e1d-072a-4b86-9875-0c5999517835"
+      ],
+      "candidate_previews": [
+        {
+          "id": "0550397a-c545-4388-8692-178ffc14c91f",
+          "score": 0.0244,
+          "title": "Android SDK 自归因模块新增 ad_rev 广告收入事件上报实现"
+        },
+        {
+          "id": "d9de4e1d-072a-4b86-9875-0c5999517835",
+          "score": 0.0226,
+          "title": "SDK 接入文档编写规范与习惯"
+        },
+        {
+          "id": "7d2cb486-adb5-4114-a8d4-53e8d61b0e30",
+          "score": 0.0165,
+          "title": "iOS 投放风控中 IDFA 与 IDFV 的差异化应用与降级策略"
+        }
+      ]
+    },
+    {
+      "id": "gs_024",
+      "project": "inapp_dsp",
+      "query": "RTB 实时竞价广告 DSP 漏斗与竞价机制",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "8014f082-7cad-4892-90e2-0b7cc3ba0d13",
+        "7b1b3a6c-22de-4144-b92f-d1e138e9e7ad"
+      ],
+      "candidate_previews": [
+        {
+          "id": "8014f082-7cad-4892-90e2-0b7cc3ba0d13",
+          "score": 0.0119,
+          "title": "BSDK 协议下 DSP 侧 AutoPlay 参数硬编码逻辑分析与定位"
+        },
+        {
+          "id": "7b1b3a6c-22de-4144-b92f-d1e138e9e7ad",
+          "score": 0.0117,
+          "title": "InApp AdX 广告响应中 auto_play 字段透传逻辑分析与确认"
+        }
+      ]
+    },
+    {
+      "id": "gs_025",
+      "project": "adx_sdk_android",
+      "query": "iOS clang syntax check failed ADMFiveFormatFunnelParityTests.m",
+      "freq": 2,
+      "used_hits": 2,
+      "expected_ids": [
+        "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4"
+      ],
+      "candidate_previews": [
+        {
+          "id": "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+          "score": 0.0243,
+          "title": "InApp-All 双端 SDK 极速语法检查、跨端协议对齐核查与 E2E 新鲜度门禁快捷工作流"
+        }
+      ]
+    },
+    {
+      "id": "gs_026",
+      "project": "adx_sdk_ios",
+      "query": "CloudControl SdkExp SwitchOn lifecycle_stage kADMDebugFunnelReportEndpoint",
+      "freq": 2,
+      "used_hits": 2,
+      "expected_ids": [
+        "37b06c87-e468-4f7d-9e47-bda40d4220a9"
+      ],
+      "candidate_previews": [
+        {
+          "id": "37b06c87-e468-4f7d-9e47-bda40d4220a9",
+          "score": 0.0157,
+          "title": "[adx-sdk-999] Blueprint 3.1 Verified Delivery (agent-common)"
+        }
+      ]
+    },
+    {
+      "id": "gs_027",
+      "project": "*",
+      "query": "Blueprint Harness 3.1 确定性蓝图引擎落地与实战试飞三大根因闭环",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "f50a2cd9-87c9-4949-b4b8-d6b06b51d334",
+        "37b06c87-e468-4f7d-9e47-bda40d4220a9"
+      ],
+      "candidate_previews": [
+        {
+          "id": "f50a2cd9-87c9-4949-b4b8-d6b06b51d334",
+          "score": 0.0678,
+          "title": "Blueprint Harness 3.1 确定性蓝图引擎落地与实战试飞三大根因闭环"
+        },
+        {
+          "id": "37b06c87-e468-4f7d-9e47-bda40d4220a9",
+          "score": 0.0256,
+          "title": "[adx-sdk-999] Blueprint 3.1 Verified Delivery (agent-common)"
+        }
+      ]
+    },
+    {
+      "id": "gs_028",
+      "project": "phone_pilot",
+      "query": "phone_pilot AppExplorer 登录态多级深度探索与底栏遮挡/横向频道采样优化",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "b2e94d62-18fd-4722-a831-44a5a8998790",
+        "f4cc11cc-a2d2-4e52-a584-6c9e4be07f84"
+      ],
+      "candidate_previews": [
+        {
+          "id": "b2e94d62-18fd-4722-a831-44a5a8998790",
+          "score": 0.044,
+          "title": "phone_pilot AppExplorer 登录态多级深度探索与底栏遮挡/横向频道采样优化"
+        },
+        {
+          "id": "f4cc11cc-a2d2-4e52-a584-6c9e4be07f84",
+          "score": 0.0352,
+          "title": "Phone Pilot 跨端对齐、一键探索脑图与质量打分看板实现"
+        }
+      ]
+    },
+    {
+      "id": "gs_029",
+      "project": "agent_common",
+      "query": "使用一下我们的agent，从头开始玩doll shooter，model使用gemini 3.8 Flash，需要进行录屏+评估Agent整体的效果 (a471012d-2fb6-49a2-8dd9-108a4d5901c7 session_id created_at)",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "3450210e-78a8-4307-94b6-f533ca8c26ea",
+        "c4338bbc-c1fa-47c6-9924-8668e3930cad"
+      ],
+      "candidate_previews": [
+        {
+          "id": "3450210e-78a8-4307-94b6-f533ca8c26ea",
+          "score": 0.0405,
+          "title": "Antigravity 自定义 Skill 全局化部署与软链接配置"
+        },
+        {
+          "id": "c4338bbc-c1fa-47c6-9924-8668e3930cad",
+          "score": 0.0209,
+          "title": "iOS UT03旧断言修复：策略开启覆盖传统关闭状态"
+        },
+        {
+          "id": "87cfbd9a-4a0e-4fdc-9e0b-571ed4585c68",
+          "score": 0.0192,
+          "title": "提交规范：「不要提交测试代码」指排除临时调试改动，单元测试用例必须提交"
+        }
+      ]
+    },
+    {
+      "id": "gs_030",
+      "project": "ad_learning",
+      "query": "/spec-copilot 流程结束了吗？没有就推进",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "57967216-f6d0-4166-a3e3-1d31b8ab6dfb"
+      ],
+      "candidate_previews": [
+        {
+          "id": "57967216-f6d0-4166-a3e3-1d31b8ab6dfb",
+          "score": 0.0316,
+          "title": "Spec Copilot 升级：融合百度后端 12 章规范的后端专属技术方案模板与自适应分流"
+        }
+      ]
+    },
+    {
+      "id": "gs_031",
+      "project": "team_memory",
+      "query": "把模型改成gemini-3.6-flash把,我在litellm里面支持上了这一个",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "4134ed3a-3628-46bc-916c-3c049ede2476"
+      ],
+      "candidate_previews": [
+        {
+          "id": "4134ed3a-3628-46bc-916c-3c049ede2476",
+          "score": 2.0,
+          "title": "Litellm 代理中 GLM-5-Turbo 渠道 429 限流导致经验精炼任务批量卡死"
+        }
+      ]
+    },
+    {
+      "id": "gs_032",
+      "project": "inapp_sdk_kit",
+      "query": "iOS clang syntax check failed CrashReportTestViewController.m",
+      "freq": 3,
+      "used_hits": 2,
+      "expected_ids": [
+        "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+        "23da3129-0f26-43a4-93be-0458dcc47fce"
+      ],
+      "candidate_previews": [
+        {
+          "id": "f9d5068d-4284-47a3-9e71-ed52fa9f5fb4",
+          "score": 0.0296,
+          "title": "InApp-All 双端 SDK 极速语法检查、跨端协议对齐核查与 E2E 新鲜度门禁快捷工作流"
+        },
+        {
+          "id": "23da3129-0f26-43a4-93be-0458dcc47fce",
+          "score": 0.0105,
+          "title": "iOS Demo 独立云控与实验 Config 实验室 (DebugCloudConfigViewController) 及 6420 看板 4阶段工序升级"
+        },
+        {
+          "id": "34492bf5-1af6-442a-8e20-d2f9d78c5f8b",
+          "score": 0.0103,
+          "title": "iOS SDK 变现收益归因上报 (ad_rev 3.0) 跨端对齐实现与 phone_pilot E2E 验收避坑指南"
+        }
+      ]
+    },
+    {
+      "id": "gs_033",
+      "project": "learning_more",
+      "query": "帮忙装到本地的antigravity的全局skill里面？ (ad74-63caed711b2c session_id created_at)",
+      "freq": 1,
+      "used_hits": 0,
+      "expected_ids": [
+        "eeaf5010-1535-4974-aacc-3e1db8b250b3",
+        "3450210e-78a8-4307-94b6-f533ca8c26ea"
+      ],
+      "candidate_previews": [
+        {
+          "id": "eeaf5010-1535-4974-aacc-3e1db8b250b3",
+          "score": 3.0148,
+          "title": "Antigravity IDE 通过 relay-cli 配置 Remote-SSH 连接百度内网开发机与 LLM Gateway 指南"
+        },
+        {
+          "id": "3450210e-78a8-4307-94b6-f533ca8c26ea",
+          "score": 2.9367,
+          "title": "Antigravity 自定义 Skill 全局化部署与软链接配置"
+        },
+        {
+          "id": "da3f7b51-6f43-403e-8e31-8e698e15ab47",
+          "score": 2.5291,
+          "title": "Antigravity 规则 Frontmatter cannot unmarshal seq into string 报错排查与修复"
+        }
+      ]
+    },
+    {
+      "id": "gs_034",
+      "project": "inapp_all",
+      "query": "我需要把这几个定时任务迁移到paseo上 (bd864e56-8a26-4c08-8af8-310e06349f5c session_id created_at)",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "4de799b5-70b6-4538-91b3-08e028156f4e"
+      ],
+      "candidate_previews": [
+        {
+          "id": "4de799b5-70b6-4538-91b3-08e028156f4e",
+          "score": 0.0107,
+          "title": "[任务沉淀] Rules/Prompt：当前任务提示与「我的进度」摘要"
         }
       ]
     },
     {
       "id": "gs_035",
-      "project": "team_memory",
-      "bucket": "semantic_qa",
-      "query": "广告从请求到曝光各环节在哪里流失怎么排查",
+      "project": "inapp_adx",
+      "query": "很好，我们这个需求目前也算是初步可以合入了， /spec-copilot 的流程到哪一步了？",
       "freq": 1,
-      "used_hits": 1,
+      "used_hits": 0,
       "expected_ids": [
-        "9afb36ce-1ab7-4092-8ce0-cb804bf9e794"
+        "57967216-f6d0-4166-a3e3-1d31b8ab6dfb"
       ],
       "candidate_previews": [
         {
-          "id": "9afb36ce-1ab7-4092-8ce0-cb804bf9e794",
-          "score": 1.0,
-          "title": "广告SDK生命周期漏斗诊断：定位各类型与版本流失瓶颈"
+          "id": "57967216-f6d0-4166-a3e3-1d31b8ab6dfb",
+          "score": 0.0337,
+          "title": "Spec Copilot 升级：融合百度后端 12 章规范的后端专属技术方案模板与自适应分流"
         }
       ]
     },
     {
       "id": "gs_036",
-      "project": "team_memory",
-      "bucket": "semantic_qa",
-      "query": "广告展示到关闭全流程交互怎么优化点击率和转化率",
+      "project": "team_doc",
+      "query": "在antigravity（agy）上，窗口放大和缩小不生效 (c2d3f07d-3bcb-4467-a9de-e86206c1a115 session_id created_at)",
       "freq": 1,
-      "used_hits": 1,
+      "used_hits": 0,
       "expected_ids": [
-        "f2b00514-04ec-4e6a-b39d-528729ac6984"
+        "3450210e-78a8-4307-94b6-f533ca8c26ea",
+        "3da859d8-6dea-4fe7-8030-61adfbd42792"
       ],
       "candidate_previews": [
         {
-          "id": "f2b00514-04ec-4e6a-b39d-528729ac6984",
-          "score": 1.0,
-          "title": "广告SDK展示到关闭全流程交互规范与CTR/CVR优化"
+          "id": "3450210e-78a8-4307-94b6-f533ca8c26ea",
+          "score": 0.0313,
+          "title": "Antigravity 自定义 Skill 全局化部署与软链接配置"
+        },
+        {
+          "id": "3da859d8-6dea-4fe7-8030-61adfbd42792",
+          "score": 0.0257,
+          "title": "SeeCode 技能本地化部署与 Antigravity 统一注册配置"
         }
       ]
     },
     {
       "id": "gs_037",
-      "project": "team_memory",
-      "bucket": "semantic_qa",
-      "query": "InApp 业务数据分析查 SQL 的标准操作流程是什么",
+      "project": "inapp_jump",
+      "query": "开发机 devbox ssh 部署 IP 端口 容器",
       "freq": 1,
-      "used_hits": 1,
+      "used_hits": 0,
       "expected_ids": [
-        "9a23f912-dbc3-4b3b-bf2a-a59dd4ddf7cd"
+        "77c987b7-ba34-4ea2-a291-b682d690fef7",
+        "1063c351-a21c-44b8-abce-7304ca5d04e4"
       ],
       "candidate_previews": [
         {
-          "id": "9a23f912-dbc3-4b3b-bf2a-a59dd4ddf7cd",
-          "score": 1.0,
-          "title": "InApp 数据分析与 SQL 查询 SOP 归档"
+          "id": "77c987b7-ba34-4ea2-a291-b682d690fef7",
+          "score": 0.0245,
+          "title": "inapp-jump 开发机 (devbox) 部署、iCode SSH 权限排障与 Android 真机双隧道联调指南"
+        },
+        {
+          "id": "1063c351-a21c-44b8-abce-7304ca5d04e4",
+          "score": 0.0244,
+          "title": "inapp-jump 开发机 (devbox) 部署、iCode SSH 权限排障与 Android 真机双隧道联调指南"
         }
       ]
     },
     {
       "id": "gs_038",
-      "project": "adx_sdk_ios",
-      "bucket": "exact_identifier",
-      "query": "AdMasterMaxDemo AppLovin MAX 接入",
+      "project": "superagent",
+      "query": "[iOS 追平 P1] Plan 2.5 插屏/激励视频宽高比、挽留弹窗与可控关闭热区对齐 应该已经开发了，确认一下",
       "freq": 1,
-      "used_hits": 1,
+      "used_hits": 0,
       "expected_ids": [
-        "5ff8b58e-a110-4e69-8d6a-fcd0eb2f4929"
+        "3b551071-b6cd-402f-87bf-6544cdba1b28"
       ],
       "candidate_previews": [
         {
-          "id": "5ff8b58e-a110-4e69-8d6a-fcd0eb2f4929",
-          "score": 1.0,
-          "title": "iOS 独立 AppLovin MAX 真实接入 Demo (AdMasterMaxDemo / com.baidu.gravity) 工程搭建与 AppLovinSDK 13.0.1 避坑"
+          "id": "3b551071-b6cd-402f-87bf-6544cdba1b28",
+          "score": 0.0369,
+          "title": "iOS 插屏与激励视频对齐 Android：视频宽高比自适应全屏/居中、全屏深色挽留弹窗与关闭按钮三态云控概率热区 + Debug 可视化"
         }
       ]
     },
     {
       "id": "gs_039",
-      "project": "go_simeji_msgdc",
-      "bucket": "exact_identifier",
-      "query": "msgdc uid bee 尾号正则匹配 Java Go 差异",
+      "project": "chat_ios",
+      "query": "能通过muses查询一下gravity是否有上报曝光和cv转化的归因吗？ (b686-f61eb84c583e session_id created_at)",
       "freq": 1,
-      "used_hits": 1,
+      "used_hits": 0,
       "expected_ids": [
-        "d9e0f3ab-16f5-4e40-b90b-78e5a01146e2"
+        "3f74b190-2d62-4933-b991-d80f5a249b31"
       ],
       "candidate_previews": [
         {
-          "id": "d9e0f3ab-16f5-4e40-b90b-78e5a01146e2",
-          "score": 1.0,
-          "title": "msgdc 弹窗配置 uid(bee) 尾号正则匹配写法与 Java/Go 实现差异"
+          "id": "3f74b190-2d62-4933-b991-d80f5a249b31",
+          "score": 0.014,
+          "title": "自归因 v3.0 多商店合并上报（POST /api/san/event app_install）报文核验清单"
         }
       ]
     },
     {
       "id": "gs_040",
-      "project": "team_memory",
-      "bucket": "exact_identifier",
-      "query": "Embedding Provider 鉴权 工厂配置 TM Daemon 队列残留",
+      "project": "sample_android",
+      "query": "FunnelExtField",
       "freq": 1,
-      "used_hits": 1,
+      "used_hits": 0,
       "expected_ids": [
-        "2ad2bc2f-e1a0-4ae2-b665-40250f8ef2ef"
+        "2cb62f69-bbda-43a7-ad6c-156b96d00626"
       ],
       "candidate_previews": [
         {
-          "id": "2ad2bc2f-e1a0-4ae2-b665-40250f8ef2ef",
-          "score": 1.0,
-          "title": "修复 Embedding Provider 鉴权/工厂配置 Bug 并清理 TM Daemon 历史队列残留"
-        }
-      ]
-    },
-    {
-      "id": "gs_041",
-      "project": "adx_sdk_android",
-      "bucket": "exact_identifier",
-      "query": "adx-sdk-518 样本加载修复 企业身份提审",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "f2900b8b-df77-450c-9e03-cef715acf954"
-      ],
-      "candidate_previews": [
-        {
-          "id": "f2900b8b-df77-450c-9e03-cef715acf954",
-          "score": 1.0,
-          "title": "Android adx-sdk-518 样本加载修复企业身份提审"
-        }
-      ]
-    },
-    {
-      "id": "gs_042",
-      "project": "adx_sdk_ios",
-      "bucket": "multihop_arch",
-      "query": "iOS 广告 SDK 全生命周期状态机与监控漏斗体系",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "30f63d63-4b02-483c-9e99-2fad9f386dc7"
-      ],
-      "candidate_previews": [
-        {
-          "id": "30f63d63-4b02-483c-9e99-2fad9f386dc7",
-          "score": 1.0,
-          "title": "iOS SDK落地全生命周期状态机与监控漏斗体系"
-        }
-      ]
-    },
-    {
-      "id": "gs_043",
-      "project": "adx_sdk_android",
-      "bucket": "multihop_arch",
-      "query": "MediaGo SDK AI 辅助接入三仓全链路协同架构",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "0ef93c6e-5f35-442c-a038-b63865dae275"
-      ],
-      "candidate_previews": [
-        {
-          "id": "0ef93c6e-5f35-442c-a038-b63865dae275",
-          "score": 1.0,
-          "title": "MediaGo SDK AI 辅助接入四大方向落地与三仓全链路协同归档"
-        }
-      ]
-    },
-    {
-      "id": "gs_044",
-      "project": "team_memory",
-      "bucket": "multihop_arch",
-      "query": "phone_pilot 类人脑页面认知图谱与鸿蒙 iOS 跨端稳定性",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "1f85d4db-709e-4638-a920-454440705afc"
-      ],
-      "candidate_previews": [
-        {
-          "id": "1f85d4db-709e-4638-a920-454440705afc",
-          "score": 1.0,
-          "title": "phone_pilot类人脑页面认知图谱提升移动端自动化稳定性"
-        }
-      ]
-    },
-    {
-      "id": "gs_045",
-      "project": "team_memory",
-      "bucket": "recency_release",
-      "query": "phone_pilot v0.9.0 HarmonyOS iOS 发布验证",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "61096cd5-402f-487b-ba7a-aadd96df934a"
-      ],
-      "candidate_previews": [
-        {
-          "id": "61096cd5-402f-487b-ba7a-aadd96df934a",
-          "score": 1.0,
-          "title": "phone_pilot v0.9.0 发布：HarmonyOS/iOS 深度增强与验证"
-        }
-      ]
-    },
-    {
-      "id": "gs_046",
-      "project": "adx_sdk_android",
-      "bucket": "recency_release",
-      "query": "Demo UI 大改后 E2E 自动化验收用例稳定性重构",
-      "freq": 1,
-      "used_hits": 1,
-      "expected_ids": [
-        "745ada00-bf52-4faa-b7ad-de205540ddcc"
-      ],
-      "candidate_previews": [
-        {
-          "id": "745ada00-bf52-4faa-b7ad-de205540ddcc",
-          "score": 1.0,
-          "title": "Demo UI大改后的E2E自动化验收用例兼容性与稳定性重构"
+          "id": "2cb62f69-bbda-43a7-ad6c-156b96d00626",
+          "score": 0.01,
+          "title": "AdMaster Android SDK 用户主动强杀 App (lifecycle_interrupt / user_kill) 数仓查询与字段映射"
         }
       ]
     }
-  ],
-  "calibrated": true,
-  "bucket_distribution": {
-    "multihop_arch": 8,
-    "exact_identifier": 12,
-    "recency_release": 11,
-    "semantic_qa": 15
-  }
+  ]
 }

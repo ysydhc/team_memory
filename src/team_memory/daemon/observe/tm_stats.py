@@ -384,11 +384,11 @@ async def run_stats(days: int, granularity: str) -> None:
             fb_evaluated = fb_high + fb_low
             avg_score = await _faithfulness_avg(dsn, days) if fb_evaluated > 0 else 0.0
 
-            quality_text.append("  [Legacy] Faithfulness", style="bold")
+            quality_text.append("  [Attribution] Adoption Score", style="bold")
             quality_text.append("  (noise-filtered)\n", style="dim")
             quality_text.append(f"    Evaluated: {fb_evaluated}  Avg: {avg_score:.2f}\n")
-            quality_text.append(f"    High (≥0.7): {fb_high}", style="green")
-            quality_text.append(f"  Low: {fb_low}\n", style="red" if fb_low > 0 else "dim")
+            quality_text.append(f"    Adopted (≥0.7): {fb_high}", style="green")
+            quality_text.append(f"  Not Adopted (<0.7): {fb_low}\n", style="yellow" if fb_low > 0 else "dim")
 
             low_entries = await _get_low_faithfulness_entries(dsn, days, limit=3)
             if low_entries:
@@ -396,7 +396,7 @@ async def run_stats(days: int, granularity: str) -> None:
                 for e in low_entries:
                     quality_text.append(f"      • {e['score']:.2f} | {e['query'][:50]}\n", style="dim")
         except Exception:
-            quality_text.append("  [Legacy] Faithfulness: unavailable\n", style="dim")
+            quality_text.append("  [Attribution] Adoption Score: unavailable\n", style="dim")
 
         quality_text.append("\n")
 
@@ -409,7 +409,7 @@ async def run_stats(days: int, granularity: str) -> None:
                 avg_help = arena_stats.get("avg_helpfulness")
                 dist = arena_stats.get("score_distribution", {})
 
-                quality_text.append("  [Arena] Relevance & Helpfulness\n", style="bold")
+                quality_text.append("  [Attribution / Arena] Relevance & Helpfulness\n", style="bold")
                 if avg_rel is not None or avg_help is not None:
                     quality_text.append(
                         f"    Avg relevance:   {avg_rel:.2f}\n"
@@ -453,7 +453,7 @@ async def run_stats(days: int, granularity: str) -> None:
             else:
                 quality_text.append("  [Arena] Error: unavailable\n", style="dim")
         except Exception:
-            quality_text.append("  [Arena] Relevance & Helpfulness: unavailable\n", style="dim")
+            quality_text.append("  [Attribution / Arena] Relevance & Helpfulness: unavailable\n", style="dim")
 
         console.print(Panel(quality_text, title=f"Quality Evaluation ({days}d)", border_style="magenta"))
 

@@ -247,12 +247,23 @@ class TestAttributionBatch:
             entry_real["id"],
             faithfulness_score=0.88,
             relevance_score=0.88,
+            helpfulness_score=0.88,
             was_used=True,
             judgment_source="attribution",
         )
         mock_pos.assert_awaited_once()
         assert summary["evaluated"] == 1
         assert summary["implicit_positive_recorded"] == 1
+
+    def test_compute_attribution_helpfulness_buckets(self) -> None:
+        from team_memory.daemon.quality.faithfulness_batch import compute_attribution_helpfulness
+
+        assert compute_attribution_helpfulness(0.88, was_used=True) == pytest.approx(0.88)
+        assert compute_attribution_helpfulness(0.55, was_used=True) == pytest.approx(0.7)
+        assert compute_attribution_helpfulness(0.52, was_used=False) == pytest.approx(0.52)
+        assert compute_attribution_helpfulness(0.90, was_used=False) == pytest.approx(0.69)
+        assert compute_attribution_helpfulness(0.60, was_used=False, contradicted=True) == pytest.approx(0.2)
+        assert compute_attribution_helpfulness(-1.0, was_used=False) == pytest.approx(-1.0)
 
     @pytest.mark.asyncio
     async def test_daily_budget_exhausted_skips_llm(self) -> None:

@@ -16,7 +16,7 @@ from typing import Any
 
 import asyncpg
 
-from team_memory.storage.tenant_context import get_current_tenant_id
+from team_memory.services.analysis.implicit_feedback import resolve_effective_tenant_id
 
 logger = logging.getLogger("daemon.response_buffer")
 
@@ -33,7 +33,7 @@ class ResponseBuffer:
         self._dsn = dsn
         self._pool: asyncpg.Pool | None = None
         self._batch_threshold = batch_threshold
-        self._tenant_id = str(tenant_id) if tenant_id else str(get_current_tenant_id())
+        self._tenant_id = str(tenant_id) if tenant_id else str(resolve_effective_tenant_id())
 
     async def _ensure_pool(self) -> asyncpg.Pool:
         if self._pool is None or self._pool._closed:
@@ -224,14 +224,15 @@ class ResponseBuffer:
         *,
         faithfulness_score: float,
         relevance_score: float | None = None,
+        helpfulness_score: float | None = None,
         was_used: bool | None = None,
         judgment_source: str = "attribution",
     ) -> None:
         """Write attribution/faithfulness verdict back to the linked search_log.
 
-        Records ``faithfulness_score``, ``relevance_score``, ``was_used``, and
-        ``judgment_source`` in BOTH directions so negative verdicts are never
-        left as NULL.
+        Records ``faithfulness_score``, ``relevance_score``, ``helpfulness_score``,
+        ``was_used``, and ``judgment_source`` in BOTH directions so negative verdicts
+        are never left as NULL.
         """
         if faithfulness_score < 0:
             logger.debug(
@@ -257,7 +258,8 @@ class ResponseBuffer:
                             relevance_score = COALESCE($3, relevance_score),
                             was_used = $4,
                             judgment_source = $5,
-                            updated_at = $6
+                            updated_at = $6,
+                            helpfulness_score = COALESCE($7, helpfulness_score)
                         WHERE id = $1
                         """,
                         row["search_log_id"],
@@ -266,6 +268,7 @@ class ResponseBuffer:
                         eff_was_used,
                         judgment_source,
                         datetime.now(timezone.utc),
+                        helpfulness_score,
                     )
         except Exception as e:
             logger.warning("response_buffer.sync_to_search_log failed for entry=%s: %s", entry_id, e)

@@ -266,8 +266,8 @@ def rrf_fuse4(
     vector_weight: float = 0.7,
     fts_weight: float = 0.3,
     graph_weight: float | None = None,
-    graph_only_factor: float = 0.35,
-    graph_confirm_factor: float = 0.05,
+    graph_only_factor: float = 0.08,
+    graph_confirm_factor: float = 0.15,
 ) -> list[SearchResultItem]:
     """Merge vector + FTS + topic + entity-graph results using 4-way RRF.
 
@@ -322,13 +322,17 @@ def rrf_fuse4(
             rrf_contribution = (0.05 * t_weight) / (rank + rrf_k)
         score_map[exp_id]["rrf_score"] += rrf_contribution
 
+    hybrid_count = len(score_map)
     for rank, item in enumerate(graph_results):
         exp_id = item.data.get("id") or item.data.get("group_id", "")
         g_score = float(item.data.get("graph_score", 0.0) or 0.0)
         g_factor = min(1.0, max(0.0, g_score))
         if exp_id not in score_map:
-            # Graph-only candidate: bounded exploratory contribution so it fills
-            # recall gaps without displacing high-confidence Vector/FTS top hits.
+            # Sparse-hit backfill only: when Hybrid (Vector+FTS+Topic) already produced
+            # enough candidates, do not inject unconfirmed graph-only neighbors that
+            # can displace exact/semantic Top-K hits.
+            if hybrid_count >= limit:
+                continue
             rrf_contribution = (graph_only_factor * g_weight * g_factor) / (rank + rrf_k)
             score_map[exp_id] = {
                 "rrf_score": 0.0,
@@ -336,7 +340,7 @@ def rrf_fuse4(
                 "similarity": item.similarity,
             }
         else:
-            # Double-confirmed by Vector/FTS + Graph: gentle tie-breaker boost.
+            # Double-confirmed by Vector/FTS + Graph: positive tie-breaker boost.
             score_map[exp_id]["item"].data["graph_score"] = round(g_score, 4)
             rrf_contribution = (graph_confirm_factor * g_weight * g_factor) / (rank + rrf_k)
         score_map[exp_id]["rrf_score"] += rrf_contribution
@@ -516,10 +520,11 @@ def apply_popularity_boost(
         effective_alpha = alpha * recall_dampener
         effective_beta = beta * (1.0 + 3.0 * utility_rate)
 
+        is_protected = bool(data.get("is_pinned")) or str(data.get("epistemic_tier") or "").lower() == "verified"
+
         # Popularity with log compression and negative feedback penalty
         popularity = math.log(1.0 + effective_alpha * recall_count + effective_beta * eff_used)
-        neg_penalty = math.log(1.0 + 0.4 * eff_neg)
-        net_signal = popularity - neg_penalty
+        neg_penalty = 0.0 if is_protected else math.log(1.0 + 0.4 * eff_neg)
 
         # Time decay with age floor
         # raw_age is based on updated_at (most recent activity)
@@ -561,10 +566,24 @@ def apply_popularity_boost(
         effective_age = max(age_days, floor_age)
 
         decay = math.exp(-lam * effective_age)
-        boost = max(0.5, 1.0 + net_signal * decay * gamma)
+        if is_protected:
+            boost = max(0.5, 1.0 + popularity * decay * gamma)
+        else:
+            # Decay positive popularity with age, but keep negative feedback penalty
+            # age-invariant, strictly monotonic in eff_neg, and scaled by gamma.
+            neg_term = neg_penalty
+            if eff_neg > eff_used:
+                neg_term += 0.25 * min(3.0, eff_neg - eff_used)
+            boost = max(0.5, 1.0 + (popularity * decay - neg_term) * gamma)
         if 0.0 < float(item.score or 0.0) < 0.1 and eff_used == 0.0 and eff_neg == 0.0:
             # Passive recall without verified adoption acts only as a gentle tie-breaker in RRF scale
             boost = min(1.005, boost)
+
+        # High-recall zero-adoption CTR penalty: demote "black-hole" cards recalled >=50 times
+        # with 0 explicit/implicit adoptions so they stop crowding out useful Top-5 results.
+        if not is_protected and eff_used == 0.0 and recall_count >= 50:
+            zero_use_penalty = min(0.55, 0.15 * math.log(1.0 + (recall_count - 40) / 20.0))
+            boost = max(0.45, boost * (1.0 - zero_use_penalty))
 
         item.score = float(item.score) * boost
         data["popularity_boost"] = round(boost, 4)

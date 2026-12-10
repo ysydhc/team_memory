@@ -6,7 +6,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 
 from team_memory.project_resolver import normalize_project_name
 from team_memory.services.maintenance.janitor.helpers import _cosine_similarity, _utcnow
@@ -97,14 +97,27 @@ class JanitorCleanupMixin:
         """
         async with self._session() as session:
             cutoff_date = _utcnow() - timedelta(days=older_than_days)
+            hollow_cutoff = _utcnow() - timedelta(hours=1)
             now = _utcnow()
 
-            # Find old draft experiences
+            # Find old draft experiences OR hollow/placeholder drafts (>1h old)
             query = select(Experience).where(
                 and_(
                     Experience.is_deleted == False,  # noqa: E712
                     Experience.exp_status == "draft",
-                    Experience.created_at < cutoff_date,
+                    or_(
+                        Experience.created_at < cutoff_date,
+                        and_(
+                            Experience.created_at < hollow_cutoff,
+                            or_(
+                                Experience.solution.is_(None),
+                                func.length(func.trim(Experience.solution)) == 0,
+                                Experience.title.is_(None),
+                                func.length(func.trim(Experience.title)) == 0,
+                                Experience.title.like("Draft %"),
+                            ),
+                        ),
+                    ),
                 )
             )
 
