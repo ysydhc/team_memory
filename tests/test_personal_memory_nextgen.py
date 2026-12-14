@@ -374,3 +374,128 @@ class TestAutoDreamPersonaConsolidation:
             live_stats = await worker._phase_consolidate_personas(dry_run=False)
             assert live_stats["merged"] == 1
             mock_pms.apply_consolidation_plan.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_autodream_global_conflict_and_residual_reconciliation(self):
+        """Step 2.5 reconciles conflicting rules conditionally and merges cross-persona residual duplicates."""
+        from team_memory.daemon.integration.auto_dream import AutoDreamWorker
+
+        cfg = MagicMock()
+        cfg.persona_consolidate_enabled = True
+        cfg.persona_merge_threshold = 0.72
+        cfg.persona_counterbalance_cap = 5
+        cfg.dream_llm_model = None
+        worker = AutoDreamWorker(cfg, MagicMock())
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        ids = [str(uuid.uuid4()) for _ in range(6)]
+        # Orthogonal unit embeddings so Step 2 clustering does not group them
+        embs = [
+            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        ]
+        contents = [
+            ("general", 80, "方案设计鼓励激进探索与自主多轮自审，期间免打扰不中断提问，最终落地由用户集中拍板"),
+            ("general", 68, "协作沟通中鼓励助手主动就疑问、优化力度与方向提问，以便先对齐预期再推进"),
+            ("debugging", 95, "交付验收须坚持真实环境全链路实测，提供闭环实证材料，严禁臆测交付"),
+            ("coding", 78, "代码修改或功能补全后，必须进行实际运行与测试验证，严禁未经验证即交付"),
+            ("writing", 80, "技术文档追求精炼客观，避免AI味套话与过度抽象"),
+            ("research", 85, "重大方案决策前须开展开源竞品调研与基准对比"),
+        ]
+        fake_rows = [
+            {
+                "id": ids[i],
+                "tenant_id": "t1",
+                "user_id": "admin",
+                "content": contents[i][2],
+                "scope": "global",
+                "project": None,
+                "profile_kind": "static",
+                "persona": contents[i][0],
+                "priority": contents[i][1],
+                "evidence_count": 2 if i == 2 else 1,
+                "last_hit_at": now_iso,
+                "embedding": embs[i],
+            }
+            for i in range(6)
+        ]
+
+        mock_pms = MagicMock()
+        mock_pms.list_all_for_consolidation = AsyncMock(return_value=fake_rows)
+        mock_pms.apply_consolidation_plan = AsyncMock(
+            return_value={"updated": 2, "deleted": 2, "upserted": 0}
+        )
+
+        # Pretend user already has >=3 watchouts so Step 3 is skipped cleanly
+        fake_rows.extend(
+            {
+                "id": str(uuid.uuid4()),
+                "tenant_id": "t1",
+                "user_id": "admin",
+                "content": f"watchout {k}",
+                "scope": "global",
+                "project": None,
+                "profile_kind": "counterbalance",
+                "persona": "coding",
+                "priority": 78,
+                "evidence_count": 1,
+                "last_hit_at": now_iso,
+                "embedding": None,
+            }
+            for k in range(3)
+        )
+
+        audit_reply = {
+            "merges": [
+                {
+                    "kind": "conflict",
+                    "primary_id": ids[0],
+                    "secondary_ids": [ids[1]],
+                    "merged_content": "需求边界模糊时先主动提问对齐预期；方案探索与自主自审阶段免打扰不中断，收口时集中拍板",
+                    "persona": "general",
+                    "reason": "Reconcile conflicting questioning preferences by phase",
+                },
+                {
+                    "kind": "duplicate",
+                    "primary_id": ids[2],
+                    "secondary_ids": [ids[3]],
+                    "merged_content": "代码改动与功能交付须坚持真实环境运行与全链路实测验证，严禁未经实证即交付",
+                    "persona": "debugging",
+                    "reason": "Cross-persona duplicate verification rule",
+                },
+                {
+                    # Overlapping ID already consumed above -> must be ignored safely
+                    "kind": "duplicate",
+                    "primary_id": ids[4],
+                    "secondary_ids": [ids[3]],
+                    "merged_content": "should be ignored",
+                    "persona": "writing",
+                    "reason": "Invalid overlapping secondary_id",
+                },
+            ]
+        }
+
+        with (
+            patch.object(worker, "_get_persona_service", return_value=mock_pms),
+            patch.object(
+                worker,
+                "_call_llm_json",
+                new_callable=AsyncMock,
+                return_value=(audit_reply, 300, 120),
+            ),
+        ):
+            stats = await worker._phase_consolidate_personas(dry_run=False)
+            assert stats["conflicts_reconciled"] == 1
+            assert stats["residual_merged"] == 1
+            assert stats["merged"] == 2
+            mock_pms.apply_consolidation_plan.assert_awaited_once()
+            call_kwargs = mock_pms.apply_consolidation_plan.call_args.kwargs
+            assert set(call_kwargs["delete_ids"]) == {ids[1], ids[3]}
+            assert len(call_kwargs["updates"]) == 2
+            by_id = {u["id"]: u for u in call_kwargs["updates"]}
+            assert by_id[ids[0]]["evidence_count"] == 2
+            assert by_id[ids[2]]["evidence_count"] == 3

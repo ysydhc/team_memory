@@ -77,18 +77,51 @@ Rules:
 }"""
 
 _PERSONA_CONSOLIDATE_SYSTEM_PROMPT = """\
-你是 TeamMemory AutoDream 的个人画像聚类压缩引擎。
-输入是一组语义相近或同主题的用户偏好记录（可能跨 coding/debugging/research/writing/general），请你做出决策：
-1. "MERGE"：若多条记录表达同一核心习惯或互补侧面，合并提炼为 1 条高密度、去业务名词的独立准则
-   （中文 <= 68 字，禁止用分号堆砌超过 2 个子句）。
-2. "KEEP_SEPARATE"：若各条记录实际上针对完全独立的不同维度，保持不合并。
+你是 TeamMemory AutoDream 的个人画像聚类压缩与冲突调和引擎。
+输入是一组语义相近、同主题或存在潜在冲突的用户偏好记录
+（可能跨 coding/debugging/research/writing/general），请你做出决策：
+1. "MERGE"：
+   - 同义/互补：多条记录表达同一核心习惯或互补侧面，合并提炼为 1 条高密度、去业务名词的独立准则；
+   - 规则冲突：若多条记录在行为要求上互相打架（如一条要求“免打扰不提问”，
+     另一条要求“主动提问对齐”），禁止保留矛盾，必须按触发场景进行**条件化合并**
+     （例如“需求边界模糊时主动提问对齐，方案探索与自主自审阶段免打扰不中断”）。
+   - 合并后中文 <= 72 字，禁止用分号堆砌超过 2 个子句。
+2. "KEEP_SEPARATE"：若各条记录实际上针对完全独立的不同维度且互不冲突，保持不合并。
 
 只输出合法 JSON：
 {
   "action": "MERGE" | "KEEP_SEPARATE",
   "reason": "简短原因",
-  "merged_content": "<合并后的单句高密度原则，<=68字>",
+  "merged_content": "<合并后的单句高密度原则，<=72字>",
   "persona": "coding" | "debugging" | "research" | "writing" | "general"
+}"""
+
+_PERSONA_RECONCILE_SYSTEM_PROMPT = """\
+你是 TeamMemory AutoDream 的个人画像全局一致性审计器（Conflict & Residual Dedup Auditor）。
+输入是同一用户当前保留的全部 static 个人偏好列表（含 id、persona、priority、content）。
+请全局扫描并仅找出**确凿无疑**的以下两类问题（宁缺毋滥，每次最多输出 6 组）：
+1. "conflict"（直接互相矛盾/打架的规则对）：例如一条要求“过程中免打扰不提问”，
+   另一条要求“鼓励主动频繁提问”；必须按不同触发场景做**条件化合并**（<= 72 字）。
+2. "duplicate"（跨 persona 漏网的高度同义重复对）：例如两条在不同 persona 下反复强调
+   同一条铁律（如都在说“改完代码必须实测验证，严禁未经验证交付”）；合并为 1 条高密度准则（<= 72 字）。
+
+硬约束：
+- 每条记录 id 在全部组中最多只能出现一次；
+- `primary_id` 必须优先选择列表中 priority 更高或更核心的 id，`secondary_ids` 放被吸收的其余 id；
+- 若不存在确凿冲突或明显重复，必须返回空数组 `{"merges": []}`，严禁强行凑数。
+
+只输出合法 JSON：
+{
+  "merges": [
+    {
+      "kind": "conflict" | "duplicate",
+      "primary_id": "<保留主记录id>",
+      "secondary_ids": ["<被合并id>"],
+      "merged_content": "<条件化或高密度合并后的准则，<=72字>",
+      "persona": "coding" | "debugging" | "research" | "writing" | "general",
+      "reason": "简短原因"
+    }
+  ]
 }"""
 
 _COUNTERBALANCE_SYSTEM_PROMPT = """\

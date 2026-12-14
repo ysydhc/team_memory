@@ -123,7 +123,7 @@ class AutoDreamSettings:
     distill_max_tokens: int = 1500
     max_distill_per_run: int = 3
     persona_consolidate_enabled: bool = True
-    persona_merge_threshold: float = 0.75
+    persona_merge_threshold: float = 0.72
     persona_counterbalance_cap: int = 5
     persona_dynamic_cap: int = 5
     llm_model: str = ""  # empty = inherit refinement.model / ClientConfig.llm.model

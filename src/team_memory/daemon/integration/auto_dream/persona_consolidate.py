@@ -12,6 +12,7 @@ from typing import Any
 from team_memory.daemon.integration.auto_dream.state import (
     _COUNTERBALANCE_SYSTEM_PROMPT,
     _PERSONA_CONSOLIDATE_SYSTEM_PROMPT,
+    _PERSONA_RECONCILE_SYSTEM_PROMPT,
     _get_daemon_context,
     _parse_dt,
     _utcnow,
@@ -75,6 +76,8 @@ class AutoDreamPersonaMixin:
             "scope_downgraded": 0,
             "clusters": 0,
             "merged": 0,
+            "conflicts_reconciled": 0,
+            "residual_merged": 0,
             "counterbalance_synthesized": 0,
             "dynamic_synthesized": 0,
             "input_tokens": 0,
@@ -105,7 +108,7 @@ class AutoDreamPersonaMixin:
             return res
 
         now_dt = _utcnow()
-        merge_thr = float(getattr(self._cfg, "persona_merge_threshold", 0.75) or 0.75)
+        merge_thr = float(getattr(self._cfg, "persona_merge_threshold", 0.72) or 0.72)
         cb_cap = int(getattr(self._cfg, "persona_counterbalance_cap", 5) or 5)
 
         delete_ids: list[str] = []
@@ -196,16 +199,23 @@ class AutoDreamPersonaMixin:
                 for cl in clusters:
                     if len(cl) >= 8:
                         continue
-                    prim = cl[0]
-                    prim_text = str(prim.get("content") or "").strip()
-                    if " ".join(cand_text.lower().split()) == " ".join(prim_text.lower().split()):
-                        matched_cluster = cl
-                        break
-                    sim = _cosine_sim(prim.get("embedding"), cand_emb)
-                    if sim >= merge_thr:
-                        matched_cluster = cl
-                        break
-                    if sim >= 0.68 and substantive_lexical_jaccard(cand_text, prim_text) >= 0.40:
+                    best_sim = 0.0
+                    best_jacc = 0.0
+                    exact_hit = False
+                    cand_norm = " ".join(cand_text.lower().split())
+                    for member in cl:
+                        m_text = str(member.get("content") or "").strip()
+                        if cand_norm == " ".join(m_text.lower().split()):
+                            exact_hit = True
+                            break
+                        sim = _cosine_sim(member.get("embedding"), cand_emb)
+                        if sim > best_sim:
+                            best_sim = sim
+                        if sim >= 0.65:
+                            jacc = substantive_lexical_jaccard(cand_text, m_text)
+                            if jacc > best_jacc:
+                                best_jacc = jacc
+                    if exact_hit or best_sim >= merge_thr or (best_sim >= 0.65 and best_jacc >= 0.35):
                         matched_cluster = cl
                         break
                 if matched_cluster is not None:
@@ -318,6 +328,147 @@ class AutoDreamPersonaMixin:
                     }
                 )
                 kept_static_by_user[uid_key].append(updated_prim)
+
+        # Step 2.5: Global Conflict Reconciliation & Cross-Persona Residual Dedup (strict per-user, per-scope)
+        for uid_key, static_items in list(kept_static_by_user.items()):
+            scope_groups: dict[tuple[str, str | None], list[dict[str, Any]]] = defaultdict(list)
+            for item in static_items:
+                sc_val = str(item.get("_target_scope") or item.get("scope") or "global")
+                pr_val = item.get("_target_project") if "_target_project" in item else item.get("project")
+                scope_groups[(sc_val, pr_val)].append(item)
+
+            absorbed_ids: set[str] = set()
+            updated_map: dict[str, dict[str, Any]] = {}
+
+            for (sc_val, pr_val), group_items in scope_groups.items():
+                if len(group_items) < 6:
+                    continue
+                id_to_item = {str(x["id"]): x for x in group_items}
+                audit_payload = [
+                    {
+                        "id": str(x["id"]),
+                        "persona": str(x.get("persona") or "general"),
+                        "priority": int(x.get("priority") or 50),
+                        "content": str(x.get("content") or "")[:140],
+                    }
+                    for x in group_items
+                ]
+                try:
+                    audit_res, in_tok, out_tok = await self._call_llm_json(
+                        _PERSONA_RECONCILE_SYSTEM_PROMPT,
+                        json.dumps(audit_payload, ensure_ascii=False, indent=2),
+                        model_override=model,
+                    )
+                    res["input_tokens"] += in_tok
+                    res["output_tokens"] += out_tok
+                    raw_merges = audit_res.get("merges") or []
+                    if not isinstance(raw_merges, list):
+                        continue
+
+                    used_in_audit: set[str] = set()
+                    for mg in raw_merges[:6]:
+                        if not isinstance(mg, dict):
+                            continue
+                        prim_id = str(mg.get("primary_id") or "").strip()
+                        raw_secs = mg.get("secondary_ids") or []
+                        if not isinstance(raw_secs, list) or prim_id not in id_to_item or prim_id in used_in_audit:
+                            continue
+                        sec_ids = [
+                            str(sid).strip()
+                            for sid in raw_secs
+                            if str(sid).strip() in id_to_item
+                            and str(sid).strip() != prim_id
+                            and str(sid).strip() not in used_in_audit
+                        ]
+                        sec_ids = list(dict.fromkeys(sec_ids))
+                        if not sec_ids:
+                            continue
+                        merged_text = str(mg.get("merged_content") or "").strip()
+                        if not merged_text:
+                            continue
+
+                        used_in_audit.add(prim_id)
+                        used_in_audit.update(sec_ids)
+                        absorbed_ids.update(sec_ids)
+
+                        prim_item = id_to_item[prim_id]
+                        members = [prim_item] + [id_to_item[sid] for sid in sec_ids]
+                        total_ev = sum(max(1, int(m.get("evidence_count") or 1)) for m in members)
+                        max_pri = max(int(m.get("priority") or 50) for m in members)
+                        new_pri = min(95, max(max_pri, 65) + min(4, len(sec_ids) * 2))
+                        hit_dts = [
+                            dt
+                            for m in members
+                            if (dt := _parse_dt(m.get("last_hit_at") or m.get("updated_at") or m.get("created_at")))
+                            is not None
+                        ]
+                        latest_hit = max(hit_dts) if hit_dts else now_dt
+                        cand_persona = str(mg.get("persona") or "").strip()
+                        fallback_persona = str(prim_item.get("persona") or "general")
+                        merged_persona = cand_persona if cand_persona in VALID_PERSONAS else fallback_persona
+                        merge_kind = str(mg.get("kind") or "duplicate").lower()
+                        action_tag = "RECONCILE_CONFLICT" if merge_kind == "conflict" else "RECONCILE_DUPLICATE"
+
+                        # Replace any earlier Step 2 update for the same primary_id to avoid double-updating
+                        prev_sec: list[str] = []
+                        kept_updates: list[dict[str, Any]] = []
+                        for u in updates:
+                            if str(u.get("id")) == prim_id:
+                                prev_sec.extend(u.get("secondary_ids") or [])
+                            else:
+                                kept_updates.append(u)
+                        updates[:] = kept_updates
+                        updates.append(
+                            {
+                                "id": prim_id,
+                                "content": merged_text[:120],
+                                "scope": sc_val,
+                                "project": pr_val,
+                                "persona": merged_persona,
+                                "priority": new_pri,
+                                "evidence_count": total_ev,
+                                "last_hit_at": latest_hit,
+                                "secondary_ids": list(dict.fromkeys(prev_sec + sec_ids)),
+                                "recompute_embedding": True,
+                            }
+                        )
+                        delete_ids.extend(sec_ids)
+                        res["merged"] += len(sec_ids)
+                        if merge_kind == "conflict":
+                            res["conflicts_reconciled"] += 1
+                        else:
+                            res["residual_merged"] += len(sec_ids)
+                        res["plan"].append(
+                            {
+                                "action": action_tag,
+                                "primary_id": prim_id,
+                                "secondary_ids": sec_ids,
+                                "merged_content": merged_text[:120],
+                                "evidence_count": total_ev,
+                                "reason": str(mg.get("reason") or ""),
+                                "scope": sc_val,
+                                "project": pr_val,
+                            }
+                        )
+                        new_prim = dict(prim_item)
+                        new_prim.update(
+                            {
+                                "content": merged_text[:120],
+                                "priority": new_pri,
+                                "evidence_count": total_ev,
+                                "persona": merged_persona,
+                            }
+                        )
+                        updated_map[prim_id] = new_prim
+                except Exception as exc:
+                    logger.debug("Persona global reconciliation skipped: %s", exc)
+
+            if absorbed_ids or updated_map:
+                kept_static_by_user[uid_key] = [
+                    updated_map.get(str(x["id"]), x)
+                    for x in static_items
+                    if str(x["id"]) not in absorbed_ids
+                ]
 
         # Step 3: Counterbalance Watchouts Synthesis (when user has < 3 watchouts and >= 5 static habits)
         for uid_key, static_items in kept_static_by_user.items():
