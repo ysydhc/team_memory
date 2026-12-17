@@ -82,7 +82,7 @@ def _expand_ascii_token(token: str) -> list[str]:
     Examples:
         AdLifecycleMonitor -> ['adlifecyclemonitor', 'ad', 'lifecycle', 'monitor']
         ADXManager         -> ['adxmanager', 'adx', 'manager']
-        use_worktree.sh    -> ['use_worktree.sh', 'use_worktree', 'use', 'worktree', 'sh']
+        setup_worktree.sh    -> ['setup_worktree.sh', 'setup_worktree', 'setup', 'worktree', 'sh']
         app-sdk-518        -> ['app-sdk-518', 'adx', 'sdk', '518']
         v0.3.5             -> ['v0.3.5', '0.3.5']
     """
@@ -97,7 +97,7 @@ def _expand_ascii_token(token: str) -> list[str]:
             out.append(bare_ver)
         return out
 
-    # Step 1: split coarse separators ('.' and ':') while preserving compound intermediate segments (e.g. use_worktree)
+    # Step 1: split coarse separators ('.' and ':') while preserving compound segments (e.g. setup_worktree)
     coarse_parts = [p for p in _COARSE_SEP_RE.split(token) if p]
     if len(coarse_parts) > 1:
         for cp in coarse_parts:

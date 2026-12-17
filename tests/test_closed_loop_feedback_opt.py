@@ -47,7 +47,7 @@ class TestP12PreInvocationNoiseFilter:
             "============================= test session starts ==============================",
             "=== test session starts ===",
             "Traceback (most recent call last):\n  File \"app.py\", line 1",
-            "sdk-fast-check failed on mobile-sdk-ios",
+            "fast-syntax-check failed on mobile-sdk-ios",
             "[工作区锁定: /Users/dev/Work/worktrees/mobile-sdk-ios (fix/test)]",
             "diff --git a/src/foo.py b/src/foo.py",
         ]
@@ -482,7 +482,7 @@ class TestRadicalOptimizationGates:
         assert classify_noise_rule("mobile_sdk_android") is not None
         assert classify_noise_rule("app-sdk-999 agent-common") is not None
         assert classify_noise_rule("当前所有工具调用均被本地环境的 pre-tool hook 拦截") is not None
-        assert classify_noise_rule("iOS clang syntax check failed ADMCrashReportTests.m") is not None
+        assert classify_noise_rule("iOS clang syntax check failed AppCrashReportTests.m") is not None
 
         # Real engineering prompts protected from LLM IntentGate mis-kill
         real_ios = "我需要测试在ios真机上，sdk在启动阶段时，上报的设备指纹特征信息，需要你依次启动 SampleAdSDK 和 Max"

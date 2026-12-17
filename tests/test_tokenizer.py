@@ -31,16 +31,16 @@ class TestTokenizeTechnicalIdentifiers:
         ("raw", "expected"),
         [
             # Standard PascalCase / camelCase
-            ("AdLifecycleMonitor", "adlifecyclemonitor ad lifecycle monitor"),
+            ("AppLifecycleMonitor", "applifecyclemonitor app lifecycle monitor"),
             ("getUserProfile", "getuserprofile get user profile"),
             # Acronym + CamelCase
-            ("ADXManager", "adxmanager adx manager"),
+            ("SDKManager", "sdkmanager sdk manager"),
             ("HTTPServer", "httpserver http server"),
             ("parseXMLResponse", "parsexmlresponse parse xml response"),
             ("iOSDevice", "iosdevice os device"),
             # snake_case & SCREAMING_SNAKE_CASE & extensions
-            ("use_worktree", "use_worktree use worktree"),
-            ("use_worktree.sh", "use_worktree.sh use_worktree use worktree sh"),
+            ("setup_worktree", "setup_worktree setup worktree"),
+            ("setup_worktree.sh", "setup_worktree.sh setup_worktree setup worktree sh"),
             ("MAX_RETRY_COUNT", "max_retry_count max retry count"),
             # Hyphenated / error codes
             ("app-sdk-518", "app-sdk-518 app sdk 518"),
@@ -58,10 +58,10 @@ class TestTokenizeTechnicalIdentifiers:
         assert tokenize(raw) == expected
 
     def test_simple_fallback_matches_identifier_expansion(self) -> None:
-        assert _tokenize_simple("AdLifecycleMonitor") == "adlifecyclemonitor ad lifecycle monitor"
-        assert _tokenize_simple("ADXManager") == "adxmanager adx manager"
+        assert _tokenize_simple("AppLifecycleMonitor") == "applifecyclemonitor app lifecycle monitor"
+        assert _tokenize_simple("SDKManager") == "sdkmanager sdk manager"
         assert _tokenize_simple("app-sdk-518") == "app-sdk-518 app sdk 518"
-        assert _tokenize_simple("use_worktree.sh") == "use_worktree.sh use_worktree use worktree sh"
+        assert _tokenize_simple("setup_worktree.sh") == "setup_worktree.sh setup_worktree setup worktree sh"
         assert _tokenize_simple("v0.3.5") == "v0.3.5 0.3.5"
 
 
@@ -107,14 +107,14 @@ class TestTokenizeMixed:
         assert len(tokens) >= 3
 
     def test_mixed_camel_and_chinese(self) -> None:
-        result = tokenize("修复AdLifecycleMonitor内存泄漏")
-        assert result == "修复 adlifecyclemonitor ad lifecycle monitor 内存 泄漏"
+        result = tokenize("修复AppLifecycleMonitor内存泄漏")
+        assert result == "修复 applifecyclemonitor app lifecycle monitor 内存 泄漏"
 
     def test_mixed_hyphen_script_and_chinese(self) -> None:
-        result = tokenize("排查app-sdk-518与use_worktree.sh冲突")
+        result = tokenize("排查app-sdk-518与setup_worktree.sh冲突")
         assert (
             result
-            == "排查 app-sdk-518 app sdk 518 与 use_worktree.sh use_worktree use worktree sh 冲突"
+            == "排查 app-sdk-518 app sdk 518 与 setup_worktree.sh setup_worktree setup worktree sh 冲突"
         )
 
     def test_dedup_and_symbol_filtering(self) -> None:
@@ -163,8 +163,8 @@ class TestFtsWriteReadAlignment:
     """Verify write-side tsvector expression and read-side tsquery share identical lexemes."""
 
     def test_partial_keyword_matches_indexed_tokens(self) -> None:
-        indexed_doc = set(tokenize("修复 AdLifecycleMonitor 与 use_worktree.sh 在 app-sdk-518 的冲突").split())
-        for query in ("Lifecycle", "Monitor", "worktree", "518", "app-sdk-518", "AdLifecycleMonitor"):
+        indexed_doc = set(tokenize("修复 AppLifecycleMonitor 与 setup_worktree.sh 在 app-sdk-518 的冲突").split())
+        for query in ("Lifecycle", "Monitor", "worktree", "518", "app-sdk-518", "AppLifecycleMonitor"):
             query_tokens = set(tokenize(query).split())
             assert query_tokens & indexed_doc, f"query {query!r} ({query_tokens}) failed to overlap {indexed_doc}"
 
@@ -174,10 +174,10 @@ class TestFtsWriteReadAlignment:
         from team_memory.storage.repository import _build_fts_tsvector_expr
 
         expr = _build_fts_tsvector_expr(
-            title="AdLifecycleMonitor 修复",
-            description="处理 app-sdk-518 与 use_worktree.sh 异常",
+            title="AppLifecycleMonitor 修复",
+            description="处理 app-sdk-518 与 setup_worktree.sh 异常",
             solution="升级到 v0.3.5",
-            tags=["ADXManager"],
+            tags=["SDKManager"],
         )
         compiled = expr.compile(dialect=postgresql.dialect())
         sql = str(compiled)
@@ -188,7 +188,7 @@ class TestFtsWriteReadAlignment:
         assert "lifecycle" in param_values
         assert "518" in param_values
         assert "worktree" in param_values
-        assert "adxmanager" in param_values
+        assert "sdkmanager" in param_values
         assert "0.3.5" in param_values
 
     def test_hybrid_tsquery_accepts_expanded_technical_queries(self) -> None:
@@ -196,7 +196,7 @@ class TestFtsWriteReadAlignment:
 
         from team_memory.storage.query_builders import _build_hybrid_tsquery
 
-        for raw_query in ("Lifecycle", "app-sdk-518", "AdLifecycleMonitor", "use_worktree.sh 报错"):
+        for raw_query in ("Lifecycle", "app-sdk-518", "AppLifecycleMonitor", "setup_worktree.sh 报错"):
             ts_q = _build_hybrid_tsquery(tokenize(raw_query))
             compiled = ts_q.compile(dialect=postgresql.dialect())
             assert compiled is not None

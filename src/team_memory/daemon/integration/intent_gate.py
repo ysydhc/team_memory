@@ -23,8 +23,10 @@ logger = logging.getLogger("tm_daemon.intent_gate")
 DEFAULT_BASE_URL = resolve_default_llm_base_url(
     "INTENT_GATE_LLM_BASE_URL", "FAITHFULNESS_LLM_BASE_URL"
 )
-DEFAULT_MODEL = os.environ.get("INTENT_GATE_LLM_MODEL", "") or os.environ.get(
-    "FAITHFULNESS_LLM_MODEL", "gpt-4o-mini"
+DEFAULT_MODEL = (
+    os.environ.get("INTENT_GATE_LLM_MODEL", "")
+    or os.environ.get("FAITHFULNESS_LLM_MODEL", "")
+    or os.environ.get("TM_LLM_MODEL", "gpt-4o-mini")
 )
 DEFAULT_API_KEY = (
     os.environ.get("INTENT_GATE_LLM_API_KEY", "")
@@ -76,7 +78,7 @@ _PURE_OP_CMD_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Technical identifier (e.g. OOM, RLS, pgvector, iCode, HTTP_500, 4096) — protect
+# Technical identifier (e.g. OOM, RLS, pgvector, Gerrit, HTTP_500, 4096) — protect
 # short high-signal technical queries from being dropped by length threshold.
 _TECH_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{2,}|\b\d{3,}\b")
 _PUNCT_WS_RE = re.compile(r"[\s`~!@#$%^&*()\-_=+\[\]{}\\|;:'\",.<>/?！？。，、；：（）【】《》“”‘’…—]+")

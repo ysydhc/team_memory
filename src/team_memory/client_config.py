@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from team_memory.config.llm import resolve_default_llm_base_url
+from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 
 try:
     import tomllib
@@ -112,7 +112,7 @@ class LLMConfig:
     base_url: str = field(default_factory=resolve_default_llm_base_url)
     api_key: str = ""
     api_key_env: str = "GATEWAY_API_KEY"  # Reference to env var name, e.g. "GATEWAY_API_KEY"
-    model: str = "gpt-4o-mini"
+    model: str = field(default_factory=resolve_default_llm_model)
     timeout: int = 30
 
     @property

@@ -107,7 +107,7 @@ def extract_antigravity_workspaces(
 ) -> list[str]:
     """Extract and prioritize workspace roots from Antigravity hook stdin.
 
-    In multi-folder workspaces (e.g. InApp-All with 8+ mounted repos), Antigravity
+    In multi-folder workspaces (e.g. MultiRepo-Hub with 8+ mounted repos), Antigravity
     passes all mounted folders in ``workspacePaths`` (often sorted alphabetically)
     and a default ``cwd``.  When *target_files* or *prompt* explicitly identifies
     a mounted subproject, that workspace root is promoted to index 0 so both

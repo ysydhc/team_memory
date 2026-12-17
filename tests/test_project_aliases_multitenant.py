@@ -71,21 +71,21 @@ url = "http://127.0.0.1:9111"
 
 [project_aliases]
 mobile-sdk-android = ["mobile-sdk-android", "mobile_sdk_android", "mobile_android"]
-sample-game-shooter = ["dollshooter", "doll_shooter"]
+sample-game-shooter = ["spaceshooter", "space_shooter"]
 """.strip(),
             encoding="utf-8",
         )
 
         loaded = project_resolver.reload_config_aliases(cfg_file)
         assert "mobile-sdk-android" in loaded
-        assert "dollshooter" in loaded["sample-game-shooter"]
+        assert "spaceshooter" in loaded["sample-game-shooter"]
 
         assert project_resolver.resolve_alias("mobile_android") == "mobile_sdk_android"
-        assert project_resolver.resolve_alias("dollshooter") == "sample_game_shooter"
+        assert project_resolver.resolve_alias("spaceshooter") == "sample_game_shooter"
 
         proj, is_explicit = project_resolver.resolve_multi_root_project(
             workspace_roots=[],
-            prompt="帮我排查 dollshooter 结算页的问题",
+            prompt="帮我排查 spaceshooter 结算页的问题",
         )
         assert proj == "sample_game_shooter"
         assert is_explicit is True

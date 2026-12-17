@@ -50,7 +50,7 @@ _NOISE_PREFIXES = (
     "auth token:",
     "eyj0exaioijkv1qilcjalgc",
     "traceback (most recent call last):",
-    "sdk-fast-check failed on ",
+    "fast-syntax-check failed on ",
     "diff --git ",
     "当前所有工具调用均被",
     "ios clang syntax check failed",

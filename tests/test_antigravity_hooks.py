@@ -335,7 +335,7 @@ class TestAntigravitySupport:
             }
         )
         compact_steps = [
-            {"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>查询 ADMFunnel 漏斗规范</USER_REQUEST>"},
+            {"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>查询 EventFunnel 漏斗规范</USER_REQUEST>"},
             {
                 "step_index": 2,
                 "type": "GENERIC",
@@ -345,7 +345,7 @@ class TestAntigravitySupport:
             {
                 "step_index": 3,
                 "type": "PLANNER_RESPONSE",
-                "content": "已按 ADMFunnel 漏斗打点规范完成埋点配置。",
+                "content": "已按 EventFunnel 漏斗打点规范完成埋点配置。",
             },
         ]
         full_steps = [
@@ -361,7 +361,7 @@ class TestAntigravitySupport:
         assert len(recalls) == 1
         assert recalls[0]["search_log_id"] == log_uuid
         assert recalls[0]["result_ids"] == [{"id": exp_uuid, "score": 0.91}]
-        assert "ADMFunnel" in recalls[0]["assistant_response"]
+        assert "EventFunnel" in recalls[0]["assistant_response"]
 
         mock_rb = MagicMock()
         mock_rb.has_search_log = AsyncMock(side_effect=[False, True])

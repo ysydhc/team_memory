@@ -802,10 +802,10 @@ async def _distill_merges_with_llm(plan: GovernancePlan) -> None:
 
     import httpx
 
-    from team_memory.config.llm import resolve_default_llm_base_url
+    from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 
     base_url = resolve_default_llm_base_url().rstrip("/")
-    model = "gpt-4o-mini"
+    model = resolve_default_llm_model()
     try:
         from team_memory.config import load_settings
 

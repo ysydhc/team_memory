@@ -46,7 +46,7 @@ class TestEphemeralTaskMemoryGuard:
     @pytest.mark.parametrize(
         "lasting_habit",
         [
-            "在开发过程中倾向于使用 /spec-copilot 辅助完成技术方案与验收",
+            "在开发过程中倾向于使用 /plan-workflow 辅助完成技术方案与验收",
             "排查问题时，要求提供链路可视化（图表+文字）以符合直觉，并区分数据问题与功能问题",
             "偏好使用 CLI 工具进行交互，要求将常用诊断能力封装为命令行子命令",
             "习惯在决策前进行充分讨论，倾向于先梳理逻辑和交互流程再动手修改代码",
@@ -117,14 +117,14 @@ class TestPriorityBoostAndHybridRanking:
     """Verify semantic overwrite priority boost and hybrid Top-K profile ranking."""
 
     def test_overwrite_threshold_lowered_for_paraphrase_dedup(self) -> None:
-        assert PERSONAL_MEMORY_OVERWRITE_THRESHOLD == 0.82
+        assert PERSONAL_MEMORY_OVERWRITE_THRESHOLD == 0.78
 
     @pytest.mark.asyncio
     async def test_upsert_by_semantic_boosts_priority_on_repeat_hit(self) -> None:
         existing_row = _FakePersonalMemoryRow(
             id=uuid.uuid4(),
             user_id="alice",
-            content="在开发过程中倾向于使用 /spec-copilot",
+            content="在开发过程中倾向于使用 /plan-workflow",
             priority=60,
         )
         mock_session = MagicMock()
@@ -140,7 +140,7 @@ class TestPriorityBoostAndHybridRanking:
             mock_get.return_value = existing_row
             updated = await repo.upsert_by_semantic(
                 user_id="alice",
-                content="复杂需求开发倾向于使用 /spec-copilot 进行分阶段推进",
+                content="复杂需求开发倾向于使用 /plan-workflow 进行分阶段推进",
                 embedding=[0.1] * 8,
                 priority=65,
             )
@@ -148,7 +148,7 @@ class TestPriorityBoostAndHybridRanking:
         assert updated is existing_row
         # max(60, 65) + 10 = 75
         assert existing_row.priority == 75
-        assert existing_row.content == "复杂需求开发倾向于使用 /spec-copilot 进行分阶段推进"
+        assert existing_row.content == "复杂需求开发倾向于使用 /plan-workflow 进行分阶段推进"
 
     @pytest.mark.asyncio
     async def test_build_profile_for_user_ranks_by_vector_priority_and_keywords(self) -> None:
@@ -170,7 +170,7 @@ class TestPriorityBoostAndHybridRanking:
             _FakePersonalMemoryRow(
                 id=uuid.uuid4(),
                 user_id="u1",
-                content="在开发过程中倾向于使用 /spec-copilot 辅助方案设计与验收",
+                content="在开发过程中倾向于使用 /plan-workflow 辅助方案设计与验收",
                 priority=90,
                 _similarity=0.78,
             ),
@@ -207,12 +207,12 @@ class TestPriorityBoostAndHybridRanking:
         ):
             profile = await svc.build_profile_for_user(
                 user_id="u1",
-                current_context="请使用 spec-copilot 帮我规划 CLI 方案",
+                current_context="请使用 plan-workflow 帮我规划 CLI 方案",
                 max_items=2,
             )
 
         assert len(profile["static"]) == 2
-        assert "/spec-copilot" in profile["static"][0]
+        assert "/plan-workflow" in profile["static"][0]
         assert "CLI 工具" in profile["static"][1]
 
 

@@ -46,7 +46,7 @@ class AutoDreamLLMMixin:
             or (self._cfg.llm_model or "").strip()
             or (ref.model or "").strip()
             or (getattr(client_llm, "model", "") if client_llm else "").strip()
-            or "gpt-4o-mini"
+            or os.environ.get("TM_LLM_MODEL", "gpt-4o-mini")
         )
         fallback = (
             os.environ.get("TM_AUTO_DREAM_FALLBACK_MODEL", "").strip()

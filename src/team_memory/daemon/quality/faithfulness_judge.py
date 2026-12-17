@@ -29,14 +29,14 @@ from typing import Any
 
 import httpx
 
-from team_memory.config.llm import resolve_default_llm_base_url
+from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 from team_memory.services.analysis.usage_ledger import estimate_tokens, record_usage_async
 
 logger = logging.getLogger("daemon.faithfulness_judge")
 
 # Default LLM config — overridable via env vars or constructor
 DEFAULT_BASE_URL = resolve_default_llm_base_url("FAITHFULNESS_LLM_BASE_URL")
-DEFAULT_MODEL = os.environ.get("FAITHFULNESS_LLM_MODEL", "gpt-4o-mini")
+DEFAULT_MODEL = resolve_default_llm_model("FAITHFULNESS_LLM_MODEL")
 DEFAULT_API_KEY = (
     os.environ.get("FAITHFULNESS_LLM_API_KEY", "")
     or os.environ.get("GATEWAY_API_KEY", "")

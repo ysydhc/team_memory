@@ -480,9 +480,9 @@ def _coerce_str(value: object, default: str = "") -> str:
 
 def _llm_connection(llm_config: "LLMConfig | None") -> tuple[str, str, str, str]:
     """Resolve model, base_url, api_key, provider from LLMConfig."""
-    from team_memory.config.llm import resolve_default_llm_base_url
+    from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 
-    model = "gpt-4o-mini"
+    model = resolve_default_llm_model()
     base_url = resolve_default_llm_base_url()
     api_key = ""
     provider = "generic"
@@ -620,9 +620,9 @@ async def parse_personal_memory(
         List of {"content": str, "scope": "generic"|"context", "profile_kind": "static"|"dynamic",
         "context_hint": str|None}.
     """
-    from team_memory.config.llm import resolve_default_llm_base_url
+    from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 
-    llm_model = "gpt-4o-mini"
+    llm_model = resolve_default_llm_model()
     llm_base_url = resolve_default_llm_base_url()
     llm_api_key = ""
     if llm_config is not None:

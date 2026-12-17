@@ -82,4 +82,4 @@ class TestEdgeCases:
         assert classify_noise_rule("KILL TEST 5") is NoiseReason.RULE
         assert classify_noise_rule("[工作区锁定: /tmp/wt (feat)] 请修复") is NoiseReason.RULE
         assert classify_noise_rule("============================= test session starts ==========") is NoiseReason.RULE
-        assert classify_noise_rule("sdk-fast-check failed on /Users/a/b.m\n" + "x" * 310) is NoiseReason.RULE
+        assert classify_noise_rule("fast-syntax-check failed on /Users/a/b.m\n" + "x" * 310) is NoiseReason.RULE

@@ -7,6 +7,8 @@ import os
 from pydantic import BaseModel, Field
 
 PUBLIC_DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1"
+PUBLIC_DEFAULT_LLM_MODEL = "gpt-4o-mini"
+PUBLIC_DEFAULT_FALLBACK_LLM_MODEL = "gpt-4o"
 
 
 def resolve_default_llm_base_url(
@@ -20,6 +22,46 @@ def resolve_default_llm_base_url(
         "TM_LLM_BASE_URL",
         "TEAM_MEMORY_LLM__BASE_URL",
         "OPENAI_BASE_URL",
+    )
+    for key in candidates:
+        if not key:
+            continue
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return fallback
+
+
+def resolve_default_llm_model(
+    *env_keys: str,
+    fallback: str = PUBLIC_DEFAULT_LLM_MODEL,
+) -> str:
+    """Resolve primary LLM model name from environment or public fallback."""
+    candidates = (
+        *env_keys,
+        "TM_LLM_MODEL",
+        "TEAM_MEMORY_LLM__MODEL",
+        "FAITHFULNESS_LLM_MODEL",
+        "OPENAI_MODEL",
+    )
+    for key in candidates:
+        if not key:
+            continue
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return fallback
+
+
+def resolve_default_fallback_llm_model(
+    *env_keys: str,
+    fallback: str = PUBLIC_DEFAULT_FALLBACK_LLM_MODEL,
+) -> str:
+    """Resolve fallback/meta LLM model name from environment or public fallback."""
+    candidates = (
+        *env_keys,
+        "TM_FALLBACK_LLM_MODEL",
+        "ARENA_META_MODEL",
     )
     for key in candidates:
         if not key:
@@ -45,7 +87,7 @@ class EntityExtractionConfig(BaseModel):
     """Entity extraction LLM configuration (separate from main LLM)."""
 
     enabled: bool = True
-    model: str = "gpt-4o-mini"
+    model: str = Field(default_factory=resolve_default_llm_model)
     base_url: str = Field(default_factory=resolve_default_llm_base_url)
     api_key_env: str = "GATEWAY_API_KEY"
     timeout: int = 30

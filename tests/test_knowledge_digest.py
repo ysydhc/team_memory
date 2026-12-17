@@ -59,7 +59,7 @@ def test_route_experience_to_topics():
         "project": "infra-common",
         "title": "使用 use-worktree 隔离并发开发与代码评审推送规范",
         "description": "worktree 隔离",
-        "solution": "运行 use-worktree.sh",
+        "solution": "运行 setup-worktree.sh",
         "tags": ["worktree", "git-review"],
         "entities": [],
     }

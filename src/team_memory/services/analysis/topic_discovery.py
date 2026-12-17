@@ -172,7 +172,7 @@ async def _generate_topic_name(
     base_url = (getattr(llm_config, "base_url", "") or resolve_default_llm_base_url()).rstrip("/")
     if not base_url.endswith("/v1"):
         base_url = f"{base_url}/v1"
-    model = getattr(llm_config, "model", "gpt-4o-mini")
+    model = getattr(llm_config, "model", "") or os.environ.get("TM_LLM_MODEL", "gpt-4o-mini")
     api_key_env = getattr(llm_config, "api_key_env", "GATEWAY_API_KEY")
     api_key = os.environ.get(api_key_env, "") or getattr(llm_config, "api_key", "") or "none"
     timeout = getattr(llm_config, "timeout", 30)

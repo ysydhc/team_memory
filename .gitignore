@@ -102,3 +102,9 @@ backups/
 # Local evaluation golden set (contains DB-specific UUIDs)
 evals/golden_set.json
 !evals/golden_set.example.json
+
+# Build caches & local runtime artifacts
+*.tsbuildinfo
+evals/history.jsonl
+wiki/topics/
+scripts/wiki/concepts/untitled*.md

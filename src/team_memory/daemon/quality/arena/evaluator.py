@@ -8,13 +8,13 @@ import re
 
 import httpx
 
-from team_memory.config.llm import resolve_default_llm_base_url
+from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 from team_memory.daemon.quality.arena.models import EvalResult
 
 logger = logging.getLogger("arena.evaluator")
 
 DEFAULT_BASE_URL = resolve_default_llm_base_url("ARENA_LLM_BASE_URL")
-DEFAULT_MODEL = os.environ.get("ARENA_EVALUATOR_MODEL", "gpt-4o-mini")
+DEFAULT_MODEL = resolve_default_llm_model("ARENA_EVALUATOR_MODEL")
 DEFAULT_API_KEY = (
     os.environ.get("ARENA_LLM_API_KEY", "")
     or os.environ.get("GATEWAY_API_KEY", "")

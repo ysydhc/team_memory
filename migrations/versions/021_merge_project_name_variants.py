@@ -33,7 +33,7 @@ _MERGE_MAP = {
     "agent/team_doc": "team_memory",
     "team_doc": "team_memory",
     "team_memory_project": "team_memory",
-    "litellm": "litellm_claude_code",
+    "litellm": "litellm_proxy",
     "MySampleApp": "mysampleapp",
     "key-map": "key_map",
 }

@@ -23,7 +23,11 @@ from typing import Any
 
 import yaml
 
-from team_memory.config.llm import resolve_default_llm_base_url
+from team_memory.config.llm import (
+    resolve_default_fallback_llm_model,
+    resolve_default_llm_base_url,
+    resolve_default_llm_model,
+)
 
 logger = logging.getLogger("daemon.config")
 
@@ -88,8 +92,8 @@ class RefinementSettings:
 
     enabled: bool = True
     provider: str = "litellm"  # "litellm" | "ollama"
-    model: str = "gpt-4o-mini"
-    fallback_model: str = "gpt-4o"  # empty = no fallback; tried after `model` exhausts its retries
+    model: str = field(default_factory=resolve_default_llm_model)
+    fallback_model: str = field(default_factory=resolve_default_fallback_llm_model)  # empty = no fallback
     base_url: str = field(default_factory=resolve_default_llm_base_url)
     api_key_env: str = "GATEWAY_API_KEY"
     timeout: int = 30

@@ -10,13 +10,13 @@ from datetime import datetime, timezone
 
 import httpx
 
-from team_memory.config.llm import resolve_default_llm_base_url
+from team_memory.config.llm import resolve_default_fallback_llm_model, resolve_default_llm_base_url
 from team_memory.daemon.quality.arena.models import PromptEntry, RoundRecord
 
 logger = logging.getLogger("arena.prompt_generator")
 
 DEFAULT_BASE_URL = resolve_default_llm_base_url("ARENA_LLM_BASE_URL")
-DEFAULT_GENERATOR_MODEL = os.environ.get("ARENA_GENERATOR_MODEL", "gpt-4o")
+DEFAULT_GENERATOR_MODEL = resolve_default_fallback_llm_model("ARENA_GENERATOR_MODEL")
 DEFAULT_API_KEY = (
     os.environ.get("ARENA_LLM_API_KEY", "")
     or os.environ.get("GATEWAY_API_KEY", "")

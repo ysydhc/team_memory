@@ -63,7 +63,7 @@ _SYSTEM_PROMPT_PREFIXES = (
     "nothing to save",
     "[工作区锁定:",
     "============================= test session starts",
-    "sdk-fast-check failed on ",
+    "fast-syntax-check failed on ",
     "当前所有工具调用均被",
     "ios clang syntax check failed",
     "traceback (most recent call last):",
@@ -87,7 +87,7 @@ _BARE_PROJECT_OR_TICKET_RE = re.compile(
 _TECH_SIGNAL_RE = re.compile(
     r"(?:"
     r"\b(?:iOS|Android|SDK|API|MCP|SQL|RPC|HTTP|HTTPS|JSON|YAML|Protobuf|OpenRTB|MRAID|VAST|RRF|FTS|HNSW|LLM|OOM|ANR|Crash|dSYM|ProGuard|R8|Gradle|Xcode|CocoaPods|SPM|Redis|PostgreSQL|pgvector|Docker|Alembic|Pydantic|FastAPI|Daemon|Janitor|AutoDream|Reranker|Embedding)\b"
-    r"|\b[A-Z][a-z]+[A-Z][A-Za-z0-9_]*\b"  # CamelCase e.g. SampleAdSDK, SwitchOnManager
+    r"|\b[A-Z][a-z]+[A-Z][A-Za-z0-9_]*\b"  # CamelCase e.g. SampleAdSDK, FeatureFlagManager
     r"|\b[a-z][a-z0-9]*_[a-z0-9_]+\b"  # snake_case e.g. search_logs, is_noise
     r"|\b[A-Za-z0-9_-]+\.(?:py|go|kt|java|m|mm|h|swift|ts|tsx|js|yaml|yml|json|proto|sql|sh)\b"
     r")",
@@ -167,7 +167,7 @@ def classify_noise_rule(prompt: str) -> NoiseReason | None:
     # 5. Long raw prompts / CLI build-test logs (>300 chars with log/prompt markers, or >500 chars).
     if len(stripped) > 500 or (
         len(stripped) > 300
-        and any(m in stripped for m in ("\n", "工作目录:", "Traceback", "sdk-fast-check", "test session starts"))
+        and any(m in stripped for m in ("\n", "工作目录:", "Traceback", "fast-syntax-check", "test session starts"))
     ):
         return NoiseReason.RULE
 

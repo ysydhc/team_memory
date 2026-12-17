@@ -9,13 +9,13 @@ from dataclasses import dataclass
 
 import httpx
 
-from team_memory.config.llm import resolve_default_llm_base_url
+from team_memory.config.llm import resolve_default_fallback_llm_model, resolve_default_llm_base_url
 from team_memory.daemon.quality.arena.models import EvalResult, TaskEval
 
 logger = logging.getLogger("arena.meta_judge")
 
 DEFAULT_BASE_URL = resolve_default_llm_base_url("ARENA_LLM_BASE_URL")
-DEFAULT_META_MODEL = os.environ.get("ARENA_META_MODEL", "gpt-4o")
+DEFAULT_META_MODEL = resolve_default_fallback_llm_model("ARENA_META_MODEL")
 DEFAULT_API_KEY = (
     os.environ.get("ARENA_LLM_API_KEY", "")
     or os.environ.get("GATEWAY_API_KEY", "")

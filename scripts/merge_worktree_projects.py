@@ -7,7 +7,7 @@ Scans PostgreSQL tables (`experiences`, `archives`, `entities`, `search_logs`,
      -> `mobile_sdk_android`, `mobile_sdk_ios_e2e_verify` -> `mobile_sdk_ios`).
   2. DSH Ticket Worktree temporary directory projects ending with a 12-char hex
      hash (`_[0-9a-f]{12}$`), routed semantically (Option B1) or uniformly to
-     `inapp_all` (Option B2 via `--hex-mode hub`).
+     `workspace_hub` (Option B2 via `--hex-mode hub`).
   3. Non-canonical hyphenated project names (e.g. `mobile-sdk-android` ->
      `mobile_sdk_android`).
 
@@ -121,7 +121,7 @@ class MappingPlan:
 def classify_hex_ticket_project(project: str, hex_mode: str = "semantic") -> str:
     """Classify a `*_12hex` DSH Ticket Worktree project name into a target project."""
     if hex_mode == "hub":
-        return "inapp_all"
+        return "workspace_hub"
     slug = HEX12_RE.sub("", project).lower()
     # Explicit disambiguation: `pp_android_report_trial` is a phone_pilot task
     if slug.startswith("pp_") or "_pp_" in slug or "phone_pilot" in slug:
@@ -130,7 +130,7 @@ def classify_hex_ticket_project(project: str, hex_mode: str = "semantic") -> str
         for tok in tokens:
             if tok in slug:
                 return target
-    return "inapp_all"
+    return "workspace_hub"
 
 
 def detect_project_mapping(
@@ -516,7 +516,7 @@ def main() -> None:
         "--hex-mode",
         choices=("semantic", "hub"),
         default="semantic",
-        help="Routing for 12-hex DSH ticket projects: 'semantic' (Option B1, default) or 'hub' (all -> inapp_all).",
+        help="Routing for 12-hex DSH ticket projects: 'semantic' (Option B1, default) or 'hub' (all -> workspace_hub).",
     )
     parser.add_argument(
         "--no-hyphenated",

@@ -26,8 +26,10 @@ logger = logging.getLogger("services.archive.completeness_judge")
 DEFAULT_BASE_URL = resolve_default_llm_base_url(
     "ARCHIVE_JUDGE_LLM_BASE_URL", "FAITHFULNESS_LLM_BASE_URL"
 )
-DEFAULT_MODEL = os.environ.get("ARCHIVE_JUDGE_LLM_MODEL", "") or os.environ.get(
-    "FAITHFULNESS_LLM_MODEL", "gpt-4o-mini"
+DEFAULT_MODEL = (
+    os.environ.get("ARCHIVE_JUDGE_LLM_MODEL", "")
+    or os.environ.get("FAITHFULNESS_LLM_MODEL", "")
+    or os.environ.get("TM_LLM_MODEL", "gpt-4o-mini")
 )
 DEFAULT_API_KEY = (
     os.environ.get("ARCHIVE_JUDGE_LLM_API_KEY", "")
