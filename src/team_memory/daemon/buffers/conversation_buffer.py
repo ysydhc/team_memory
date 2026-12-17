@@ -247,13 +247,19 @@ class ConversationBuffer:
         return [self._row_to_dict(r) for r in rows]
 
     async def close_session(self, session_id: str, status: str = "published") -> None:
-        """Close a session (mark as published/expired)."""
+        """Close a session (mark as published/skipped/expired and clear stale refined_payload)."""
         db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        await db.execute(
-            "UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?",
-            (status, now, session_id),
-        )
+        if status in ("published", "skipped", "expired"):
+            await db.execute(
+                "UPDATE sessions SET status = ?, refined_payload = NULL, updated_at = ? WHERE id = ?",
+                (status, now, session_id),
+            )
+        else:
+            await db.execute(
+                "UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?",
+                (status, now, session_id),
+            )
         await db.commit()
 
     async def mark_session(self, session_id: str, status: str) -> None:

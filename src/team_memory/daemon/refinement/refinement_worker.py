@@ -547,18 +547,46 @@ class RefinementWorker:
 
                 # Check for crash-recovery: skip_llm bypasses refine
                 if draft.get("skip_llm") and draft.get("refined_payload"):
+                    import re as _re
+
                     payload = draft["refined_payload"]
+                    structured_payload = (
+                        payload.get("structured") if isinstance(payload.get("structured"), dict) else {}
+                    )
+                    s_title = str(structured_payload.get("title") or "").strip()
+                    is_placeholder = bool(
+                        _re.match(r"^(Draft [0-9a-fA-F]{6,}|Session [0-9a-zA-Z_-]+ draft)$", s_title)
+                    )
+                    if not s_title or is_placeholder:
+                        self._discard_stats["empty_or_placeholder"] = (
+                            self._discard_stats.get("empty_or_placeholder", 0) + 1
+                        )
+                        logger.warning(
+                            "skip_llm: discarding stale hollow payload for %s (title=%r); converging to skipped",
+                            draft_id,
+                            s_title[:40],
+                        )
+                        await self._skip_session(draft_id)
+                        continue
+
                     logger.info("skip_llm: replaying publish for %s", draft_id)
                     try:
-                        await self._sink.draft_publish(draft_id=payload["experience_id"])
-                        await self._sink.update_experience(
+                        upd_res = await self._sink.update_experience(
                             experience_id=payload["experience_id"],
-                            title=payload["structured"].get("title"),
-                            problem=payload["structured"].get("problem") or payload["structured"].get("description"),
-                            solution=payload["structured"].get("solution"),
-                            tags=payload["structured"].get("tags"),
-                            experience_type=payload["structured"].get("experience_type", "general"),
+                            title=s_title,
+                            problem=structured_payload.get("problem") or structured_payload.get("description"),
+                            solution=structured_payload.get("solution"),
+                            tags=structured_payload.get("tags"),
+                            experience_type=structured_payload.get("experience_type", "general"),
                         )
+                        if isinstance(upd_res, dict) and upd_res.get("error"):
+                            if upd_res.get("code") == "validation_error":
+                                await self._skip_session(draft_id)
+                                continue
+                            raise RuntimeError(f"skip_llm update_experience failed: {upd_res.get('message')}")
+                        pub_res = await self._sink.draft_publish(draft_id=payload["experience_id"])
+                        if isinstance(pub_res, dict) and pub_res.get("error"):
+                            raise RuntimeError(f"skip_llm draft_publish failed: {pub_res.get('message')}")
                         await self._buf.mark_published(draft_id)
                         if self._queue and hasattr(self._queue, "dequeue_by_session"):
                             self._queue.dequeue_by_session(draft_id)
@@ -746,12 +774,6 @@ class RefinementWorker:
 
         structured = await self._call_llm(llm_input_content, project=project, similar_context=similar_context)
 
-        # Persist LLM output for crash recovery (before quality gate)
-        await self._buf.mark_publishing_in_progress(
-            draft_id,
-            {"experience_id": experience_id, "structured": structured},
-        )
-
         # Map "description" from new prompt output to "problem" for update_experience
         if "description" in structured and "problem" not in structured:
             structured["problem"] = structured["description"]
@@ -784,10 +806,6 @@ class RefinementWorker:
                                 1,
                                 {"project": project, "fields": ",".join(repaired_fields)},
                             )
-                        await self._buf.mark_publishing_in_progress(
-                            draft_id,
-                            {"experience_id": experience_id, "structured": structured},
-                        )
                     else:
                         reason = repaired_reason
 
@@ -884,6 +902,12 @@ class RefinementWorker:
             if self._queue and hasattr(self._queue, "dequeue_by_session"):
                 self._queue.dequeue_by_session(draft_id)
             return
+
+        # Persist validated LLM output for crash recovery ONLY after quality & content guards pass
+        await self._buf.mark_publishing_in_progress(
+            draft_id,
+            {"experience_id": experience_id, "structured": structured},
+        )
 
         # Step 3: Update Experience with refined fields FIRST (while still in draft)
         # so publish_draft sees real title/problem/solution for mutation resolution,

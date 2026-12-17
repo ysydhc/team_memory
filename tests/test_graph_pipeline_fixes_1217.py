@@ -262,3 +262,53 @@ class TestHollowDraftZombieAndProbes:
             assert payload.get("search_log_id") == str(mock_log.id)
             assert mock_repo.create.await_args.kwargs.get("is_noise") is True
             assert mock_repo.create.await_args.kwargs.get("noise_reason") == "rule"
+
+        hollow_queries = [q for q in executed_sqls if "char_length(trim(COALESCE(title, ''))) < 5" in q]
+        assert len(hollow_queries) == 1
+        assert "exp_status IN ('published', 'promoted')" in hollow_queries[0]
+
+    @pytest.mark.asyncio
+    async def test_skip_llm_hollow_payload_guard_and_quality_gate_no_stale_payload(self) -> None:
+        cfg = DaemonConfig()
+        cfg.refinement.quality_gate_enabled = True
+        async with ConversationBuffer(":memory:") as buf:
+            sink = AsyncMock()
+            sink.recall = AsyncMock(return_value=[])
+            sink.draft_save = AsyncMock(return_value={"id": "exp-discarded"})
+            sink.draft_publish = AsyncMock(return_value={})
+            sink.update_experience = AsyncMock(return_value={})
+
+            await buf.add_message("sess-noise", "assistant", "short noise response", project="team_doc")
+            await buf.mark_needs_refinement("sess-noise")
+
+            worker = RefinementWorker(cfg, buf, sink)
+            with patch.object(
+                worker,
+                "_call_llm",
+                new=AsyncMock(return_value={"title": "", "problem": "", "solution": ""}),
+            ):
+                await worker._tick()
+
+            sess = await buf.get_session("sess-noise")
+            assert sess is not None
+            assert sess["status"] == "published"
+            assert sess["refined_payload"] is None
+            sink.draft_publish.assert_not_awaited()
+
+            # Even if legacy stale hollow refined_payload exists, skip_llm must skip instead of publishing
+            import json as _json
+
+            await buf.ensure_session("sess-stale-skip", project="team_doc")
+            await buf._db.execute(
+                "UPDATE sessions SET status='needs_refinement', refined_payload=? WHERE id='sess-stale-skip'",
+                (_json.dumps({"experience_id": "exp-ghost", "structured": {"title": ""}}),),
+            )
+            await buf._db.commit()
+
+            await worker._tick()
+            stale_sess = await buf.get_session("sess-stale-skip")
+            assert stale_sess is not None
+            assert stale_sess["status"] == "skipped"
+            assert stale_sess["refined_payload"] is None
+            sink.draft_publish.assert_not_awaited()
+            sink.update_experience.assert_not_awaited()

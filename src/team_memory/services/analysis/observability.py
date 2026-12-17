@@ -688,7 +688,7 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
     except Exception as exc:
         logger.debug("Probe counter_drift failed: %s", exc)
 
-    # Probe 4: Hollow / placeholder cards created in last 7d
+    # Probe 4: Hollow / placeholder published cards created in last 7d
     try:
         hollow_row = (
             await session.execute(
@@ -697,6 +697,7 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
                     SELECT COUNT(*)
                     FROM experiences
                     WHERE is_deleted = false
+                      AND exp_status IN ('published', 'promoted')
                       AND created_at >= :since
                       AND (
                           char_length(trim(COALESCE(title, ''))) < 5
