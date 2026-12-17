@@ -46,6 +46,9 @@ def resolve_project(project: str | None = None) -> str:
     env_project = normalize_project_name(os.environ.get("TEAM_MEMORY_PROJECT", ""))
     if env_project:
         return env_project
-    ctx = get_context()
-    default_project = normalize_project_name(ctx.settings.default_project)
-    return default_project or "default"
+    try:
+        ctx = get_context()
+        default_project = normalize_project_name(ctx.settings.default_project)
+        return default_project or "default"
+    except RuntimeError:
+        return "default"

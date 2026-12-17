@@ -112,3 +112,33 @@ class TestGetCurrentUserNoIdentity:
             pytest.raises(RuntimeError, match="No authenticated user"),
         ):
             await _get_current_user()
+
+
+class TestGetCurrentUserRemoteStdioMode:
+    """When _remote_client is active, stdio auth skips _app_context and requires an API key."""
+
+    @pytest.mark.asyncio
+    async def test_remote_mode_skips_local_app_context(self):
+        fake_remote = MagicMock()
+        fake_remote._api_key = ""
+        with (
+            patch("team_memory.server._remote_client", fake_remote),
+            patch(
+                "team_memory.server._app_context",
+                side_effect=AssertionError("must not bootstrap local DB in remote mode"),
+            ),
+            patch.dict(os.environ, {"TEAM_MEMORY_API_KEY": "remote-key"}, clear=False),
+        ):
+            result = await _get_current_user()
+        assert result == "remote"
+
+    @pytest.mark.asyncio
+    async def test_remote_mode_without_any_key_raises(self):
+        fake_remote = MagicMock()
+        fake_remote._api_key = ""
+        with (
+            patch("team_memory.server._remote_client", fake_remote),
+            patch.dict(os.environ, {"TEAM_MEMORY_API_KEY": ""}, clear=False),
+            pytest.raises(RuntimeError, match="No authenticated user"),
+        ):
+            await _get_current_user()

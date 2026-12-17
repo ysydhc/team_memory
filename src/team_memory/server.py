@@ -175,8 +175,17 @@ async def _get_current_user() -> str:
     except Exception:
         pass
 
-    # Step 2: stdio MCP — authenticate via env TEAM_MEMORY_API_KEY
+    # Step 2a: stdio remote mode — remote web service resolves user & tenant from Bearer token
     api_key = os.environ.get("TEAM_MEMORY_API_KEY", "")
+    if _remote_client is not None:
+        remote_key = api_key.strip() or getattr(_remote_client, "_api_key", "").strip()
+        if remote_key:
+            return "remote"
+        raise RuntimeError(
+            "No authenticated user. Set TEAM_MEMORY_API_KEY env var or server.api_key for remote MCP."
+        )
+
+    # Step 2b: stdio local MCP — authenticate via local AppContext + TEAM_MEMORY_API_KEY
     if api_key:
         try:
             ctx = _app_context()
@@ -520,6 +529,7 @@ async def memory_recall(
             project=resolved_project,
             include_archives=include_archives,
             include_user_profile=include_user_profile,
+            adaptive=adaptive,
         )
     else:
         ctx = _app_context()
@@ -616,15 +626,25 @@ async def memory_context(
 async def memory_get_archive(archive_id: str, project: str | None = None) -> str:
     """Return L2 JSON or 404-style error."""
     user = await _get_current_user()
-    ctx = _app_context()
-    result = await _get_memory_operations().op_get_archive(
-        user,
-        archive_service=ctx.archive_service,
-        archive_id=archive_id,
-        project=_resolve_project(project),
-    )
+    resolved_project = _resolve_project(project)
+    truncate_settings = None
+    if _remote_client:
+        result = await _remote_client.op_get_archive(
+            user,
+            archive_id=archive_id,
+            project=resolved_project,
+        )
+    else:
+        ctx = _app_context()
+        truncate_settings = ctx.settings
+        result = await _get_memory_operations().op_get_archive(
+            user,
+            archive_service=ctx.archive_service,
+            archive_id=archive_id,
+            project=resolved_project,
+        )
     result = guard_recall_payload(result, source="mcp.memory_get_archive")
-    return _guard_output(json.dumps(result, ensure_ascii=False), settings=ctx.settings)
+    return _guard_output(json.dumps(result, ensure_ascii=False), settings=truncate_settings)
 
 
 # ============================================================
@@ -658,25 +678,45 @@ async def memory_archive_upsert(
 ) -> str:
     """Upsert archive via ArchiveService (embedding + DB); JSON success or error."""
     user = await _get_current_user()
-    ctx = _app_context()
-    result = await _get_memory_operations().op_archive_upsert(
-        user,
-        archive_service=ctx.archive_service,
-        settings=ctx.settings,
-        title=title,
-        solution_doc=solution_doc,
-        content_type=content_type,
-        value_summary=value_summary,
-        tags=tags,
-        overview=overview,
-        conversation_summary=conversation_summary,
-        raw_conversation=raw_conversation,
-        linked_experience_ids=linked_experience_ids,
-        project=_resolve_project(project),
-        scope=scope,
-        scope_ref=scope_ref,
-    )
-    return _guard_output(json.dumps(result, ensure_ascii=False), settings=ctx.settings)
+    resolved_project = _resolve_project(project)
+    truncate_settings = None
+    if _remote_client:
+        result = await _remote_client.op_archive_upsert(
+            user,
+            title=title,
+            solution_doc=solution_doc,
+            content_type=content_type,
+            value_summary=value_summary,
+            tags=tags,
+            overview=overview,
+            conversation_summary=conversation_summary,
+            raw_conversation=raw_conversation,
+            linked_experience_ids=linked_experience_ids,
+            project=resolved_project,
+            scope=scope,
+            scope_ref=scope_ref,
+        )
+    else:
+        ctx = _app_context()
+        truncate_settings = ctx.settings
+        result = await _get_memory_operations().op_archive_upsert(
+            user,
+            archive_service=ctx.archive_service,
+            settings=ctx.settings,
+            title=title,
+            solution_doc=solution_doc,
+            content_type=content_type,
+            value_summary=value_summary,
+            tags=tags,
+            overview=overview,
+            conversation_summary=conversation_summary,
+            raw_conversation=raw_conversation,
+            linked_experience_ids=linked_experience_ids,
+            project=resolved_project,
+            scope=scope,
+            scope_ref=scope_ref,
+        )
+    return _guard_output(json.dumps(result, ensure_ascii=False), settings=truncate_settings)
 
 
 # ============================================================
@@ -699,15 +739,25 @@ async def memory_feedback(
 ) -> str:
     """Submit feedback for an experience."""
     user = await _get_current_user()
-    ctx = _app_context()
-    result = await _get_memory_operations().op_feedback(
-        user,
-        service=ctx.service,
-        experience_id=experience_id,
-        rating=rating,
-        comment=comment,
-    )
-    return _guard_output(json.dumps(result, ensure_ascii=False), settings=ctx.settings)
+    truncate_settings = None
+    if _remote_client:
+        result = await _remote_client.op_feedback(
+            user,
+            experience_id=experience_id,
+            rating=rating,
+            comment=comment,
+        )
+    else:
+        ctx = _app_context()
+        truncate_settings = ctx.settings
+        result = await _get_memory_operations().op_feedback(
+            user,
+            service=ctx.service,
+            experience_id=experience_id,
+            rating=rating,
+            comment=comment,
+        )
+    return _guard_output(json.dumps(result, ensure_ascii=False), settings=truncate_settings)
 
 
 # ============================================================
@@ -730,19 +780,33 @@ async def memory_draft_save(
 ) -> str:
     """Pipeline write: save a draft memory with forced source='pipeline', exp_status='draft'."""
     user = await _get_current_user()
-    ctx = _app_context()
-    result = await _get_memory_operations().op_draft_save(
-        user,
-        service=ctx.service,
-        db_url=ctx.db_url,
-        title=title,
-        content=content,
-        tags=tags,
-        project=_resolve_project(project),
-        group_key=group_key,
-        conversation_id=conversation_id,
-    )
-    return _guard_output(json.dumps(result, ensure_ascii=False), settings=ctx.settings)
+    resolved_project = _resolve_project(project)
+    truncate_settings = None
+    if _remote_client:
+        result = await _remote_client.op_draft_save(
+            user,
+            title=title,
+            content=content,
+            tags=tags,
+            project=resolved_project,
+            group_key=group_key,
+            conversation_id=conversation_id,
+        )
+    else:
+        ctx = _app_context()
+        truncate_settings = ctx.settings
+        result = await _get_memory_operations().op_draft_save(
+            user,
+            service=ctx.service,
+            db_url=ctx.db_url,
+            title=title,
+            content=content,
+            tags=tags,
+            project=resolved_project,
+            group_key=group_key,
+            conversation_id=conversation_id,
+        )
+    return _guard_output(json.dumps(result, ensure_ascii=False), settings=truncate_settings)
 
 
 # ============================================================
@@ -764,14 +828,23 @@ async def memory_draft_publish(
 ) -> str:
     """Pipeline write: promote a pipeline draft to published."""
     user = await _get_current_user()
-    ctx = _app_context()
-    result = await _get_memory_operations().op_draft_publish(
-        user,
-        service=ctx.service,
-        draft_id=draft_id,
-        refined_content=refined_content,
-    )
-    return _guard_output(json.dumps(result, ensure_ascii=False), settings=ctx.settings)
+    truncate_settings = None
+    if _remote_client:
+        result = await _remote_client.op_draft_publish(
+            user,
+            draft_id=draft_id,
+            refined_content=refined_content,
+        )
+    else:
+        ctx = _app_context()
+        truncate_settings = ctx.settings
+        result = await _get_memory_operations().op_draft_publish(
+            user,
+            service=ctx.service,
+            draft_id=draft_id,
+            refined_content=refined_content,
+        )
+    return _guard_output(json.dumps(result, ensure_ascii=False), settings=truncate_settings)
 
 
 # ============================================================
@@ -902,32 +975,28 @@ def main() -> None:
         Lazily bootstraps a local AppContext on first tool call, connecting to PostgreSQL.
         Requires DB_URL, TEAM_MEMORY_API_KEY, and Ollama/embedding service.
 
-    REMOTE mode (set TEAM_MEMORY_REMOTE_URL):
-        No local DB or AppContext. All op_* calls are forwarded via HTTP to
-        a remote team_memory_service instance (Docker / server).
-        Requires TEAM_MEMORY_REMOTE_URL and TEAM_MEMORY_API_KEY.
+    REMOTE mode (set TM_REMOTE_MODE=1 + TM_SERVER_URL, or non-localhost TM_SERVER_URL,
+    or legacy TEAM_MEMORY_REMOTE_URL):
+        No local DB, ORM, or AppContext. All op_* calls are forwarded via HTTP to
+        a running team_memory.web.app instance (:9111 / Docker / remote server).
+        Requires TEAM_MEMORY_API_KEY (or server.api_key in config.toml).
         Example:
-            export TEAM_MEMORY_REMOTE_URL=http://your-server:9111
+            export TM_REMOTE_MODE=1
+            export TM_SERVER_URL=http://127.0.0.1:9111
             export TEAM_MEMORY_API_KEY=your-key
             python -m team_memory.server
     """
     logging.basicConfig(level=logging.INFO)
 
-    remote_url = os.environ.get("TEAM_MEMORY_REMOTE_URL", "").strip()
-    if remote_url:
-        # Remote mode: patch memory_operations with HTTP client, skip bootstrap
-        from team_memory.remote_client import setup_remote_ops
-
-        api_key = os.environ.get("TEAM_MEMORY_API_KEY", "")
-        setup_remote_ops(base_url=remote_url, api_key=api_key)
-    else:
-        global _local_mode_lazy
-        _local_mode_lazy = True
+    global _local_mode_lazy
+    _init_mode()
+    _local_mode_lazy = _remote_client is None
 
     _start_stdio_lifecycle_guard()
     logger.info(
-        "TeamMemory MCP server started (mode=%s, lazy_bootstrap=true)",
-        "remote" if remote_url else "local",
+        "TeamMemory MCP server started (mode=%s, lazy_bootstrap=%s)",
+        "remote" if _remote_client is not None else "local",
+        str(_local_mode_lazy).lower(),
     )
     mcp.run()
 

@@ -48,11 +48,12 @@ class RemoteTMClient:
     def __init__(self, base_url: str, api_key: str, timeout: float = 60.0) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
-        # 连接池: 复用 TCP 连接 / connection pool: reuse TCP connections
+        # 连接池: 复用 TCP 连接；本地回环禁用系统代理防劫持 / reuse TCP; bypass env proxy on loopback
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
             headers=self._headers(),
             timeout=httpx.Timeout(timeout),
+            trust_env=not _is_localhost(self._base_url),
         )
 
     def _headers(self) -> dict[str, str]:
@@ -66,17 +67,30 @@ class RemoteTMClient:
         """关闭连接池 / Close the connection pool."""
         await self._client.aclose()
 
+    @staticmethod
+    def _unwrap_or_raise(resp: httpx.Response) -> dict:
+        """Return JSON payload; preserve structured MCP error dicts across 4xx/5xx."""
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            try:
+                data = exc.response.json()
+                if isinstance(data, dict) and data.get("error") is True:
+                    return data
+            except Exception:
+                pass
+            raise
+        return resp.json()
+
     async def _post(self, path: str, body: dict[str, Any]) -> dict:
         """发送 POST 请求到远程 MCP 端点 / POST to remote MCP endpoint."""
         resp = await self._client.post(path, json=body)
-        resp.raise_for_status()
-        return resp.json()
+        return self._unwrap_or_raise(resp)
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> dict:
         """发送 GET 请求到远程 MCP 端点 / GET to remote MCP endpoint."""
         resp = await self._client.get(path, params=params)
-        resp.raise_for_status()
-        return resp.json()
+        return self._unwrap_or_raise(resp)
 
     # ------------------------------------------------------------------
     # op_* wrappers — 与 memory_operations 签名一致
@@ -150,11 +164,15 @@ class RemoteTMClient:
         project: str | None = None,
         include_archives: bool | None = None,
         include_user_profile: bool = False,
+        adaptive: bool = False,
+        adaptive_retriever: object | None = None,
     ) -> dict:
         body: dict[str, Any] = {
             "max_results": max_results,
             "include_user_profile": include_user_profile,
         }
+        if adaptive:
+            body["adaptive"] = True
         if query is not None:
             body["query"] = query
         if problem is not None:
@@ -373,8 +391,9 @@ def detect_remote_mode() -> tuple[bool, str, str]:
     # 获取 API key / get API key
     api_key = os.environ.get("TEAM_MEMORY_API_KEY", "")
 
-    # Step 1: TM_SERVER_URL 环境变量 / environment variable
-    server_url = os.environ.get("TM_SERVER_URL", "").strip()
+    # Step 1: TM_SERVER_URL 环境变量（兼容旧版 TEAM_MEMORY_REMOTE_URL）
+    legacy_remote_url = os.environ.get("TEAM_MEMORY_REMOTE_URL", "").strip()
+    server_url = os.environ.get("TM_SERVER_URL", "").strip() or legacy_remote_url
 
     # Step 2: 如果没有环境变量，从 config.toml 读取 / read from config.toml
     if not server_url:
@@ -393,7 +412,10 @@ def detect_remote_mode() -> tuple[bool, str, str]:
         return False, "", api_key
 
     # Step 3: 判断是否远程 / determine if remote
-    force_remote = os.environ.get("TM_REMOTE_MODE", "").strip() == "1"
+    force_remote = (
+        os.environ.get("TM_REMOTE_MODE", "").strip() == "1"
+        or bool(legacy_remote_url)
+    )
 
     if force_remote:
         logger.info(

@@ -79,6 +79,7 @@ class McpRecallRequest(BaseModel):
     project: str | None = None
     include_archives: bool | None = None
     include_user_profile: bool = False
+    adaptive: bool = False
 
 
 class McpContextRequest(BaseModel):
@@ -177,6 +178,8 @@ async def mcp_recall(
             project=body.project,
             include_archives=body.include_archives,
             include_user_profile=body.include_user_profile,
+            adaptive=body.adaptive,
+            adaptive_retriever=getattr(ctx, "adaptive_retriever", None),
         )
         result = guard_recall_payload(result, source="http.mcp_recall")
         return _json_response(result, user=uid, tool_name="recall")
