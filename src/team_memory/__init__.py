@@ -55,4 +55,9 @@ class _StderrFilter:
 if not isinstance(sys.stderr, _StderrFilter):
     sys.stderr = _StderrFilter(sys.stderr)
 
-__version__ = "0.4.6"
+try:
+    from importlib.metadata import version as _pkg_version
+
+    __version__ = _pkg_version("team_memory")
+except Exception:
+    __version__ = "0.4.7"

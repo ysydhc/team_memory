@@ -31,17 +31,21 @@ class SearchLogRepository:
         stage_metrics: dict | None = None,
         stage_counts: dict | None = None,
         returned_tokens: int | None = None,
+        is_noise: bool | None = None,
+        noise_reason: str | None = None,
     ) -> SearchLog:
         """Create a new search log entry."""
         log = SearchLog(
             query=query,
-            intent_type=intent_type,
+            intent_type=str(intent_type or "unknown")[:20],
             project=project,
             source=source,
             result_ids=result_ids,
             stage_metrics=stage_metrics,
             stage_counts=stage_counts,
             returned_tokens=returned_tokens,
+            is_noise=is_noise,
+            noise_reason=str(noise_reason)[:20] if noise_reason is not None else None,
         )
         self._session.add(log)
         await self._session.flush()

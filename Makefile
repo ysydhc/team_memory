@@ -31,7 +31,7 @@ ALEMBIC ?= $(shell \
 	else echo alembic; fi)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev mode-native mode-docker mode-status web mcp mcp-verify test test-acceptance lint lint-fix lint-js harness-check doc-harness-config-check verify verify-web verify-entities backup backup-verify backup-install backup-uninstall health clean migrate migrate-fts hooks-install sync-agent-artifacts daemon-start daemon-stop daemon-run daemon-reload daemon-install daemon-uninstall verify-pipeline diagnose-pipeline e2e-verify logs watchdog-start test-regression watchdog-stop watchdog-status stats entity-backfill entity-dedup embedding-backfill detect-contradictions search-eval eval golden-set ops-digest solution-backfill faithfulness-eval calibrate-judge test-llm janitor-run
+.PHONY: help setup dev mode-native mode-docker mode-status web mcp mcp-verify test test-acceptance lint lint-fix lint-js harness-check doc-harness-config-check verify verify-web verify-entities backup backup-verify backup-install backup-uninstall health clean migrate migrate-fts hooks-install sync-agent-artifacts daemon-start daemon-stop daemon-run daemon-reload daemon-install daemon-uninstall verify-pipeline diagnose-pipeline e2e-verify logs watchdog-start watchdog-install test-regression watchdog-stop watchdog-status stats entity-backfill entity-dedup embedding-backfill detect-contradictions search-eval eval golden-set ops-digest solution-backfill faithfulness-eval calibrate-judge test-llm janitor-run
 
 sync-agent-artifacts: ## 由 agents/shared + agents/manifest.yaml 生成 .claude/.cursor 下 agents、prompts、skills
 	python scripts/sync_agent_artifacts.py
@@ -342,6 +342,17 @@ daemon-stop:     ## Stop TM Daemon (launchd on macOS if plist exists, background
 	pkill -f "[t]eam_memory.daemon" 2>/dev/null || true; \
 	echo "  ✔ TM Daemon stopped"
 
+watchdog-install: ## Install/update TM Watchdog launchd plist using repo PYTHON_BIN
+	@PLIST_SRC=scripts/com.teammemory.watchdog.plist; \
+	PLIST_DST=$(HOME)/Library/LaunchAgents/com.teammemory.watchdog.plist; \
+	REPO_ABS=$$(pwd); \
+	PY_ABS=$$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$(PYTHON_BIN)"); \
+	mkdir -p "$(HOME)/Library/LaunchAgents"; \
+	launchctl unload "$$PLIST_DST" 2>/dev/null || true; \
+	sed -e "s|__PYTHON_PATH__|$$PY_ABS|g" -e "s|__REPO_ROOT__|$$REPO_ABS|g" "$$PLIST_SRC" > "$$PLIST_DST"; \
+	launchctl load "$$PLIST_DST"; \
+	echo "  ✔ TM Watchdog installed as launchd service (python=$$PY_ABS)"
+
 watchdog-start:  ## Start TM Watchdog (launchd)
 	launchctl load ~/Library/LaunchAgents/com.teammemory.watchdog.plist
 
@@ -368,9 +379,11 @@ daemon-install:  ## Install launchd plist (auto-start on login + crash restart)
 	@PLIST_SRC=src/team_memory/daemon/com.teammemory.daemon.plist; \
 	PLIST_DST=$(HOME)/Library/LaunchAgents/com.teammemory.daemon.plist; \
 	REPO_ABS=$$(pwd); \
-	sed -e "s|__PYTHON_PATH__|$(PYTHON_BIN)|g" -e "s|__REPO_ROOT__|$$REPO_ABS|g" "$$PLIST_SRC" > "$$PLIST_DST"; \
+	PY_ABS=$$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$(PYTHON_BIN)"); \
+	launchctl unload "$$PLIST_DST" 2>/dev/null || true; \
+	sed -e "s|__PYTHON_PATH__|$$PY_ABS|g" -e "s|__REPO_ROOT__|$$REPO_ABS|g" "$$PLIST_SRC" > "$$PLIST_DST"; \
 	launchctl load "$$PLIST_DST" 2>/dev/null || true; \
-	echo "  ✔ TM Daemon installed as launchd service (python=$(PYTHON_BIN))"
+	echo "  ✔ TM Daemon installed as launchd service (python=$$PY_ABS)"
 
 daemon-uninstall: ## Uninstall launchd plist (stop auto-start)
 	launchctl unload ~/Library/LaunchAgents/com.teammemory.daemon.plist 2>/dev/null || true

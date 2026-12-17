@@ -14,10 +14,12 @@
     <string>__REPO_ROOT__</string>
     <key>EnvironmentVariables</key>
     <dict>
-        <key>PYTHONPATH</key>
-        <string>__REPO_ROOT__/src</string>
         <key>LOG_FORMAT</key>
         <string>json</string>
+        <key>LOG_LEVEL</key>
+        <string>WARNING</string>
+        <key>UVICORN_LOG_LEVEL</key>
+        <string>warning</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>

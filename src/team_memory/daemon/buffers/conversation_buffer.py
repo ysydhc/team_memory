@@ -11,12 +11,35 @@ Tables:
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import aiosqlite
 
 logger = logging.getLogger(__name__)
+
+_PROVISIONAL_SENTENCE_RE = re.compile(r"[。！？.!?\n]+")
+_PROVISIONAL_PLACEHOLDER_RE = re.compile(r"^(Draft [0-9a-fA-F]{6,}|Session [0-9a-zA-Z_-]+ draft)$")
+
+
+def _derive_provisional_title(user_content: str, assistant_content: str) -> str:
+    """Derive a non-placeholder provisional draft title from conversation messages."""
+    for raw_source in (user_content, assistant_content):
+        if not raw_source or not raw_source.strip():
+            continue
+        cleaned = re.sub(r"```[\s\S]*?```", " ", raw_source)
+        cleaned = re.sub(r"[#*`>\[\]]+", " ", cleaned)
+        for clause in _PROVISIONAL_SENTENCE_RE.split(cleaned):
+            cand = re.sub(r"\s+", " ", clause).strip(" ，,;；:：-—")
+            if not cand or cand.startswith("工作区锁定:") or len(cand) < 5:
+                continue
+            if _PROVISIONAL_PLACEHOLDER_RE.match(cand):
+                continue
+            if len(cand) > 120:
+                cand = cand[:119].rstrip(" ，,;；:：-—") + "…"
+            return cand
+    return ""
 
 # ---------------------------------------------------------------------------
 # SQL
@@ -603,6 +626,32 @@ class ConversationBuffer:
         await self._db.commit()
         return len(rows)
 
+    async def expire_zombie_active_sessions(self, max_age_days: int = 7) -> int:
+        """Mark active sessions older than max_age_days with 0 assistant replies as 'skipped'."""
+        db = self._require_db()
+        rows = await db.execute_fetchall(
+            """
+            SELECT s.id FROM sessions s
+            WHERE s.status = 'active'
+              AND (julianday('now') - julianday(COALESCE(s.updated_at, s.created_at))) >= ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM messages m
+                  WHERE m.session_id = s.id AND m.role = 'assistant'
+              )
+            """,
+            (float(max_age_days),),
+        )
+        if not rows:
+            return 0
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            await db.execute(
+                "UPDATE sessions SET status='skipped', updated_at=? WHERE id=?",
+                (now, row[0]),
+            )
+        await db.commit()
+        return len(rows)
+
     async def get_needs_refinement(self, project: str | None = None) -> list[dict[str, Any]]:
         """Return sessions needing refinement, optionally filtered by project.
 
@@ -624,6 +673,8 @@ class ConversationBuffer:
         result = []
         for s in sessions:
             content = await self.get_accumulated_content(s["id"], role="assistant")
+            user_content = await self.get_accumulated_content(s["id"], role="user")
+            provisional_title = _derive_provisional_title(user_content, content)
             # Check for preserved refined_payload from crash recovery
             skip_llm = False
             refined_payload = None
@@ -639,6 +690,7 @@ class ConversationBuffer:
             result.append(
                 {
                     "id": s["id"],
+                    "title": provisional_title,
                     "content": content,
                     "project": s.get("project", "default"),
                     "conversation_id": s["id"],

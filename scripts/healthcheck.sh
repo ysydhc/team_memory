@@ -21,16 +21,16 @@ if [ -f "${ROOT_DIR}/.env" ]; then
     set +a
 fi
 
-# Determine Python interpreter (prefer PYTHON from .env, then conda env, then .venv, fallback to python3)
-# 确定解释器路径（优先 .env PYTHON / conda 环境，回退 python3）
+# Determine Python interpreter (prefer PYTHON from .env, then repo .venv, then conda env, fallback to python3)
+# 确定解释器路径（优先 .env PYTHON / 仓库 .venv，回退 conda / python3）
 _TM_PYTHON="${PYTHON:-}"
 if [ -z "${_TM_PYTHON}" ] || [ ! -x "${_TM_PYTHON}" ]; then
-    if [ -n "${CONDA_PREFIX:-}" ] && [ -x "${CONDA_PREFIX}/bin/python" ]; then
+    if [ -x "${ROOT_DIR}/.venv/bin/python" ]; then
+        _TM_PYTHON="${ROOT_DIR}/.venv/bin/python"
+    elif [ -n "${CONDA_PREFIX:-}" ] && [ -x "${CONDA_PREFIX}/bin/python" ]; then
         _TM_PYTHON="${CONDA_PREFIX}/bin/python"
     elif [ -x "${HOME}/miniconda3/envs/team_memory/bin/python" ]; then
         _TM_PYTHON="${HOME}/miniconda3/envs/team_memory/bin/python"
-    elif [ -f "${ROOT_DIR}/.venv/bin/python" ]; then
-        _TM_PYTHON="${ROOT_DIR}/.venv/bin/python"
     else
         _TM_PYTHON="python3"
     fi

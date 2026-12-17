@@ -35,6 +35,10 @@ class LLMUnavailableError(Exception):
     """Raised when the LLM API is unreachable and refinement cannot proceed."""
 
 
+class DeterministicValidationError(Exception):
+    """Raised on deterministic payload validation rejection (e.g. hollow/empty-title draft)."""
+
+
 # Maximum refinement attempts before giving up on a draft
 _MAX_REFINE_ATTEMPTS = 3
 
@@ -399,8 +403,17 @@ class RefinementWorker:
 
         return False
 
+    async def _skip_session(self, session_id: str) -> None:
+        """Converge a deterministically rejected session to 'skipped' and clear pending queue ops."""
+        if hasattr(self._buf, "mark_session"):
+            await self._buf.mark_session(session_id, "skipped")
+        else:
+            await self._buf.mark_published(session_id)
+        if self._queue and hasattr(self._queue, "dequeue_by_session"):
+            self._queue.dequeue_by_session(session_id)
+
     async def _mark_idle_sessions(self) -> None:
-        """Auto-mark active sessions that have been idle too long as needs_refinement."""
+        """Auto-mark idle active sessions for refinement and expire >7d zombie active sessions."""
         idle_minutes = getattr(self._cfg, "idle_timeout_minutes", 30)
         marked = await self._buf.mark_idle_sessions_for_refinement(idle_minutes)
         if marked:
@@ -409,6 +422,15 @@ class RefinementWorker:
                 marked,
                 idle_minutes,
             )
+        if hasattr(self._buf, "expire_zombie_active_sessions"):
+            zombie_days = getattr(self._cfg, "zombie_session_days", 7)
+            expired = await self._buf.expire_zombie_active_sessions(zombie_days)
+            if isinstance(expired, int) and expired > 0:
+                logger.info(
+                    "RefinementWorker: auto-skipped %d zombie active session(s) (>%dd with 0 assistant replies)",
+                    expired,
+                    zombie_days,
+                )
 
     async def _tick(self) -> None:
         """Process all drafts needing refinement.
@@ -439,9 +461,17 @@ class RefinementWorker:
                     }
                     if hasattr(self._buf, "get_session"):
                         existing_sess = await self._buf.get_session(draft["id"])
-                        if isinstance(existing_sess, dict) and existing_sess.get("status") == "published":
+                        if isinstance(existing_sess, dict) and existing_sess.get("status") in (
+                            "published",
+                            "skipped",
+                        ):
                             self._queue.dequeue(op_id)
-                            logger.info("Queue op %s skipped — session %s already published", op_id, draft["id"])
+                            logger.info(
+                                "Queue op %s skipped — session %s already %s",
+                                op_id,
+                                draft["id"],
+                                existing_sess.get("status"),
+                            )
                             continue
                     await self._refine_one(draft)
                     self._queue.dequeue(op_id)
@@ -450,6 +480,18 @@ class RefinementWorker:
                     logger.info(
                         "Queue op %s skipped — LLM API unreachable, will retry next tick",
                         op_id,
+                    )
+                except DeterministicValidationError as det_err:
+                    self._discard_stats["deterministic_skipped"] = (
+                        self._discard_stats.get("deterministic_skipped", 0) + 1
+                    )
+                    await self._skip_session(draft["id"])
+                    self._queue.dequeue(op_id)
+                    logger.warning(
+                        "Queue op %s deterministically rejected; session %s converged to skipped: %s",
+                        op_id,
+                        draft["id"],
+                        det_err,
                     )
                 except Exception as retry_err:
                     retries = op["retries"] + 1
@@ -534,6 +576,16 @@ class RefinementWorker:
                     logger.info(
                         "Draft %s skipped — LLM API unreachable",
                         draft_id,
+                    )
+                except DeterministicValidationError as det_err:
+                    self._discard_stats["deterministic_skipped"] = (
+                        self._discard_stats.get("deterministic_skipped", 0) + 1
+                    )
+                    await self._skip_session(draft_id)
+                    logger.warning(
+                        "Draft %s deterministically rejected; session converged to skipped without retry: %s",
+                        draft_id,
+                        det_err,
                     )
                 except Exception:
                     from team_memory.daemon.runtime.structured_logger import StructuredLogger
@@ -633,9 +685,18 @@ class RefinementWorker:
         )
         logger.info("draft_save result for local draft %s: %s", draft_id, save_result)
 
-        # Early-exit on explicit error (e.g. embedding failure)
+        # Early-exit on explicit error (e.g. embedding failure or deterministic validation rejection)
         if save_result.get("error") and save_result.get("code") != "duplicate_detected":
-            raise RuntimeError(f"draft_save failed for local draft {draft_id}: {save_result.get('message')}")
+            err_msg = str(save_result.get("message") or "")
+            if (
+                save_result.get("code") in ("validation_error", "scope_removed", "content_too_long")
+                or "Refusing to save hollow draft" in err_msg
+                or "empty or placeholder title" in err_msg
+            ):
+                raise DeterministicValidationError(
+                    f"draft_save validation rejected for local draft {draft_id}: {err_msg}"
+                )
+            raise RuntimeError(f"draft_save failed for local draft {draft_id}: {err_msg}")
 
         experience_id = save_result.get("id")
 
@@ -836,24 +897,34 @@ class RefinementWorker:
             experience_type=structured.get("experience_type"),
         )
         if update_result.get("error"):
+            upd_msg = str(update_result.get("message") or "")
             logger.error(
                 "Experience update failed for %s: %s",
                 experience_id,
-                update_result.get("message"),
+                upd_msg,
             )
-            raise RuntimeError(f"update_experience failed: {update_result.get('message')}")
+            if update_result.get("code") == "validation_error":
+                raise DeterministicValidationError(f"update_experience validation rejected: {upd_msg}")
+            raise RuntimeError(f"update_experience failed: {upd_msg}")
 
         # Step 4: Publish the draft (status → published)
         publish_result = await self._sink.draft_publish(
             draft_id=experience_id,
         )
         if publish_result.get("error"):
+            pub_msg = str(publish_result.get("message") or "")
             logger.error(
                 "Draft publish failed for experience %s: %s",
                 experience_id,
-                publish_result.get("message"),
+                pub_msg,
             )
-            raise RuntimeError(f"draft_publish failed: {publish_result.get('message')}")
+            if (
+                publish_result.get("code") == "validation_error"
+                or "Cannot publish draft" in pub_msg
+                or "empty or placeholder title" in pub_msg
+            ):
+                raise DeterministicValidationError(f"draft_publish validation rejected: {pub_msg}")
+            raise RuntimeError(f"draft_publish failed: {pub_msg}")
 
         # Step 4.5: Bi-temporal supersede check against similar context candidates
         if context_hits:

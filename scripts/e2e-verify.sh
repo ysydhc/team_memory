@@ -8,7 +8,10 @@
 set -e
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PYTHON="${PYTHON:-$HOME/miniconda3/envs/team_memory/bin/python3}"
+PYTHON="${PYTHON:-$REPO_ROOT/.venv/bin/python}"
+if [ ! -x "$PYTHON" ]; then
+    PYTHON="${HOME}/miniconda3/envs/team_memory/bin/python3"
+fi
 if [ ! -x "$PYTHON" ]; then
     PYTHON="$(command -v python3 || echo python3)"
 fi

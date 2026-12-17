@@ -55,6 +55,8 @@ async def write_search_log(
     stage_metrics: dict | None = None,
     stage_counts: dict | None = None,
     returned_tokens: int | None = None,
+    is_noise: bool | None = None,
+    noise_reason: str | None = None,
 ) -> str | None:
     """Write a SearchLog entry after a search completes.
 
@@ -79,6 +81,10 @@ async def write_search_log(
                 create_kwargs["stage_counts"] = stage_counts
             if returned_tokens is not None:
                 create_kwargs["returned_tokens"] = returned_tokens
+            if is_noise is not None:
+                create_kwargs["is_noise"] = is_noise
+            if noise_reason is not None:
+                create_kwargs["noise_reason"] = noise_reason
             log = await repo.create(**create_kwargs)
             await session.commit()
             return str(log.id)

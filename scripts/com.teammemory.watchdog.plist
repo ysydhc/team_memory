@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.teammemory.watchdog</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>cd "__REPO_ROOT__" &amp;&amp; set -a; [ -f "$HOME/.config/tm/.env" ] &amp;&amp; source "$HOME/.config/tm/.env"; [ -f .env ] &amp;&amp; source .env; set +a; exec "__PYTHON_PATH__" -m team_memory.monitoring.watchdog --once</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>__REPO_ROOT__</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>LOG_LEVEL</key>
+        <string>WARNING</string>
+        <key>UVICORN_LOG_LEVEL</key>
+        <string>warning</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>60</integer>
+    <key>StandardOutPath</key>
+    <string>/tmp/tm-watchdog.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/tm-watchdog.err</string>
+</dict>
+</plist>

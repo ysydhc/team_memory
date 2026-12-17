@@ -31,6 +31,7 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from team_memory import __version__
 from team_memory.bootstrap import (
     AppContext,
     bootstrap,
@@ -178,9 +179,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     from team_memory.monitoring.heartbeat import start_heartbeat
 
     app.state.heartbeat = start_heartbeat()
+    if ctx.settings.embedding.provider == "openai":
+        _schedule_embedding_health_refresh()
 
     logger.info("TeamMemory web server started")
     yield
+    _cancel_embedding_health_refresh()
     # Stop heartbeat
     from team_memory.monitoring.heartbeat import stop_heartbeat
 
@@ -209,7 +213,7 @@ mcp_app = mcp.http_app(
 app = FastAPI(
     title="TeamMemory",
     description="Team Experience Database Management",
-    version="0.3.8",
+    version=__version__,
     lifespan=lifespan,
 )
 app.mount("/mcp", mcp_app)
@@ -234,31 +238,123 @@ async def _check_database() -> dict:
         return {"status": "down", "error": str(e)}
 
 
+_EMBEDDING_HEALTH_TTL_SECONDS = 300.0
+_EMBEDDING_HEALTH_PROBE_TIMEOUT = 3.0
+_EMBEDDING_HEALTH_WARMUP_WAIT = 0.8
+_embedding_health_state: dict[str, object] = {
+    "key": None,
+    "result": None,
+    "updated_at": 0.0,
+    "task": None,
+}
+
+
+def _resolve_openai_embedding_target() -> tuple[str, str, str | None] | None:
+    """Return (base_url, model, api_key) when openai embedding is configured."""
+    if not (_settings and _settings.embedding.provider == "openai"):
+        return None
+    cfg = _settings.embedding.openai
+    raw_base = getattr(cfg, "base_url", None)
+    base_url = raw_base if isinstance(raw_base, str) and raw_base.strip() else "https://api.siliconflow.cn/v1"
+    raw_model = getattr(cfg, "model", None)
+    model = raw_model if isinstance(raw_model, str) and raw_model.strip() else "Qwen/Qwen3-Embedding-8B"
+    raw_key = getattr(cfg, "resolved_api_key", None)
+    api_key = raw_key if isinstance(raw_key, str) and raw_key else None
+    return base_url.rstrip("/"), model, api_key
+
+
+async def _probe_embedding_health_remote(base_url: str, model: str, api_key: str | None) -> dict:
+    """Probe remote embedding endpoint with a short bounded timeout and update cache."""
+    start = time.monotonic()
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    payload = {"model": model, "input": "ping", "encoding_format": "float"}
+    try:
+        async with httpx.AsyncClient(timeout=_EMBEDDING_HEALTH_PROBE_TIMEOUT) as client:
+            resp = await client.post(f"{base_url}/embeddings", headers=headers, json=payload)
+            resp.raise_for_status()
+        latency_ms = round((time.monotonic() - start) * 1000, 1)
+        result: dict = {
+            "status": "up",
+            "provider": "openai",
+            "latency_ms": latency_ms,
+            "cached": True,
+        }
+    except Exception as e:
+        latency_ms = round((time.monotonic() - start) * 1000, 1)
+        result = {
+            "status": "degraded",
+            "provider": "openai",
+            "latency_ms": latency_ms,
+            "cached": True,
+            "error": str(e)[:80],
+        }
+    _embedding_health_state["key"] = (base_url, model)
+    _embedding_health_state["result"] = result
+    _embedding_health_state["updated_at"] = time.monotonic()
+    return result
+
+
+def _schedule_embedding_health_refresh() -> asyncio.Task | None:
+    """Start a background refresh of remote embedding health if none is in flight."""
+    target = _resolve_openai_embedding_target()
+    if target is None:
+        return None
+    existing = _embedding_health_state.get("task")
+    if isinstance(existing, asyncio.Task) and not existing.done():
+        return existing
+    base_url, model, api_key = target
+    task = asyncio.create_task(_probe_embedding_health_remote(base_url, model, api_key))
+    _embedding_health_state["task"] = task
+    return task
+
+
+def _cancel_embedding_health_refresh() -> None:
+    """Cancel any in-flight background embedding health refresh on shutdown."""
+    existing = _embedding_health_state.get("task")
+    if isinstance(existing, asyncio.Task) and not existing.done():
+        existing.cancel()
+    _embedding_health_state["task"] = None
+
+
 async def _check_embedding_health() -> dict:
-    """Check embedding provider health by sending a tiny embedding request."""
+    """Check embedding provider health using async background cache to avoid blocking /health."""
     try:
         if _settings and _settings.embedding.provider:
             provider = _settings.embedding.provider
-            if provider == "openai":
-                cfg = _settings.embedding.openai
-                base_url = cfg.base_url or "https://api.siliconflow.cn/v1"
-                model = cfg.model or "Qwen/Qwen3-Embedding-8B"
-            else:
+            if provider != "openai":
                 return {"status": "up", "provider": provider, "note": "health check not implemented"}
-            start = time.monotonic()
-            headers: dict[str, str] = {"Content-Type": "application/json"}
-            api_key = cfg.resolved_api_key
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
-            payload = {"model": model, "input": "ping", "encoding_format": "float"}
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(f"{base_url}/embeddings", headers=headers, json=payload)
-                resp.raise_for_status()
-            latency_ms = round((time.monotonic() - start) * 1000, 1)
-            return {"status": "up", "provider": provider, "latency_ms": latency_ms}
+            target = _resolve_openai_embedding_target()
+            if target is None:
+                return {"status": "down", "error": "no embedding provider configured"}
+            cache_key = (target[0], target[1])
+            cached = _embedding_health_state.get("result")
+            updated_at = float(_embedding_health_state.get("updated_at") or 0.0)
+            now = time.monotonic()
+            if isinstance(cached, dict) and _embedding_health_state.get("key") == cache_key and updated_at > 0.0:
+                age = max(0.0, now - updated_at)
+                if age >= _EMBEDDING_HEALTH_TTL_SECONDS:
+                    _schedule_embedding_health_refresh()
+                    return {**cached, "stale": True, "age_s": round(age, 1)}
+                return {**cached, "age_s": round(age, 1)}
+
+            task = _schedule_embedding_health_refresh()
+            if task is not None:
+                try:
+                    fresh = await asyncio.wait_for(asyncio.shield(task), timeout=_EMBEDDING_HEALTH_WARMUP_WAIT)
+                    return {**fresh, "age_s": 0.0}
+                except asyncio.TimeoutError:
+                    return {
+                        "status": "up",
+                        "provider": provider,
+                        "cached": False,
+                        "note": "warming_up_async",
+                    }
+            return {"status": "up", "provider": provider, "cached": False}
         return {"status": "down", "error": "no embedding provider configured"}
     except Exception as e:
-        return {"status": "down", "error": str(e)[:80]}
+        return {"status": "degraded", "error": str(e)[:80]}
 
 
 async def _check_embedding_provider() -> dict:

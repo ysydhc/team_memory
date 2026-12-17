@@ -54,10 +54,13 @@ def _resolve_default_backup_dir() -> Path:
     env_dir = (os.environ.get("TEAM_MEMORY_BACKUP_DIR") or "").strip()
     if env_dir:
         return Path(env_dir).expanduser()
+    cwd_backups = Path.cwd() / "backups"
     repo_root = Path(__file__).resolve().parents[4]
     if (repo_root / "scripts" / "backup.sh").exists():
-        return repo_root / "backups"
-    return Path.cwd() / "backups"
+        repo_backups = repo_root / "backups"
+        if repo_backups.is_dir() or not cwd_backups.is_dir():
+            return repo_backups
+    return cwd_backups
 
 
 def inspect_latest_backup(
@@ -381,6 +384,8 @@ def evaluate_subsystem_statuses(
     # 3. Knowledge Graph
     graph_lift = knowledge_graph.get("latest_graph_lift")
     isolated_rate = float(knowledge_graph.get("isolated_rate", 0.0))
+    new_exps_7d = knowledge_graph.get("new_experiences_7d")
+    new_ents_7d = knowledge_graph.get("new_entities_7d")
     kg_status = "green"
     kg_reasons: list[str] = []
     if graph_lift is not None and float(graph_lift) < 0.0:
@@ -388,9 +393,19 @@ def evaluate_subsystem_statuses(
         msg = f"Graph Lift 为负 ({float(graph_lift):+.4f})，图谱当前拖累召回"
         kg_reasons.append(msg)
         alerts.append({"subsystem": "knowledge_graph", "level": "red", "message": msg})
-    elif isolated_rate > 0.5:
-        kg_status = "yellow"
+    if isolated_rate > 0.5:
+        kg_status = _worst_status(kg_status, "yellow")
         msg = f"孤立节点率偏高 ({isolated_rate * 100:.1f}%)"
+        kg_reasons.append(msg)
+        alerts.append({"subsystem": "knowledge_graph", "level": "yellow", "message": msg})
+    if (
+        new_exps_7d is not None
+        and new_ents_7d is not None
+        and int(new_exps_7d) > 0
+        and int(new_ents_7d) == 0
+    ):
+        kg_status = _worst_status(kg_status, "yellow")
+        msg = f"近7日新增 {int(new_exps_7d)} 条经验但新抽实体数为 0，疑似图谱抽取静默断流"
         kg_reasons.append(msg)
         alerts.append({"subsystem": "knowledge_graph", "level": "yellow", "message": msg})
 
@@ -604,6 +619,7 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
                     SELECT experience_id::text, COUNT(*) AS cnt
                     FROM experience_feedbacks
                     WHERE rating <= 2
+                      AND source LIKE 'implicit%'
                       AND search_log_id IS NULL
                       AND created_at >= :since
                     GROUP BY experience_id, source
@@ -623,6 +639,7 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
                         SELECT experience_id
                         FROM experience_feedbacks
                         WHERE rating <= 2
+                          AND source LIKE 'implicit%'
                           AND search_log_id IS NULL
                           AND created_at >= :since
                         GROUP BY experience_id, source
@@ -782,6 +799,8 @@ async def get_observability_overview(
     entity_count = 0
     rel_count = 0
     isolated_entities = 0
+    new_experiences_7d = 0
+    new_entities_7d = 0
     searches_7d = 0
     hits_7d = 0
     graph_hits_7d = 0
@@ -868,7 +887,7 @@ async def get_observability_overview(
                 total_exps = int(cov_row[0] or 0)
                 embedded_exps = int(cov_row[1] or 0)
 
-            # 3. Knowledge Graph stats (entities, relationships, isolated nodes)
+            # 3. Knowledge Graph stats (entities, relationships, isolated nodes, 7d freshness)
             kg_row = (
                 await session.execute(
                     sa_text(
@@ -877,14 +896,22 @@ async def get_observability_overview(
                         "(SELECT COUNT(*) FROM relationships) AS rel_cnt, "
                         "(SELECT COUNT(*) FROM entities e "
                         " WHERE NOT EXISTS (SELECT 1 FROM relationships r "
-                        " WHERE r.source_entity_id = e.id OR r.target_entity_id = e.id)) AS iso_cnt"
-                    )
+                        " WHERE r.source_entity_id = e.id OR r.target_entity_id = e.id)) AS iso_cnt, "
+                        "(SELECT COUNT(*) FROM experiences "
+                        " WHERE is_deleted = false AND exp_status IN ('published', 'promoted') "
+                        " AND created_at >= :seven_days_ago) AS new_exp_7d, "
+                        "(SELECT COUNT(*) FROM entities "
+                        " WHERE created_at >= :seven_days_ago) AS new_ent_7d"
+                    ),
+                    {"seven_days_ago": seven_days_ago},
                 )
             ).fetchone()
             if kg_row:
                 entity_count = int(kg_row[0] or 0)
                 rel_count = int(kg_row[1] or 0)
                 isolated_entities = int(kg_row[2] or 0)
+                new_experiences_7d = int(kg_row[3] or 0)
+                new_entities_7d = int(kg_row[4] or 0)
 
             # 4. Search logs within window
             sl_rows = (
@@ -1142,6 +1169,8 @@ async def get_observability_overview(
         "isolated_rate": isolated_rate,
         "graph_assist_rate_7d": graph_assist_rate_7d,
         "latest_graph_lift": latest_graph_lift,
+        "new_experiences_7d": new_experiences_7d,
+        "new_entities_7d": new_entities_7d,
     }
 
     # Assemble Retrieval
@@ -1323,6 +1352,11 @@ def format_ops_digest(
         (
             f"图谱: {kg.get('entities', 0)}点/{kg.get('relationships', 0)}边 · "
             f"孤立率 {iso_pct:.1f}% · 图谱辅助 {assist_pct:.1f}%"
+            + (
+                f" | {kg['reason']}"
+                if kg.get("status") not in (None, "green") and kg.get("reason")
+                else ""
+            )
         ),
         (
             f"召回: 7d搜索 {ret.get('searches_7d', 0)}次 · 命中率 {hit_pct:.1f}% · "

@@ -265,7 +265,7 @@ class BatchOpsService:
             sql = (
                 "SELECT id, title, description, solution, tags, project, updated_at "
                 "FROM experiences "
-                "WHERE exp_status = 'published' AND is_deleted = FALSE "
+                "WHERE exp_status IN ('published', 'promoted') AND is_deleted = FALSE "
                 "AND NOT EXISTS ("
                 "    SELECT 1 FROM experience_entities ee "
                 "    WHERE ee.experience_id = experiences.id"

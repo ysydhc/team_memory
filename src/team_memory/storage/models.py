@@ -682,6 +682,8 @@ class SearchLog(Base):
     stage_metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     stage_counts: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     returned_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_noise: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    noise_reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

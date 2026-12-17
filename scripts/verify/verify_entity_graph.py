@@ -100,27 +100,35 @@ async def step3_seed_data(db_url: str) -> bool:
 
     from team_memory.storage.database import get_session
     from team_memory.storage.models import Entity, Relationship
+    from team_memory.storage.tenant_context import get_current_tenant_id
 
     eid1 = uuid.uuid4()
     eid2 = uuid.uuid4()
+    tenant_id = get_current_tenant_id()
 
     async with get_session(db_url) as s:
         try:
             # Upsert (idempotent if name already exists)
             await s.execute(
                 pg_insert(Entity)
-                .values(id=eid1, name="LiteLLM", entity_type="tool", project="default")
-                .on_conflict_do_nothing(constraint="uq_entity_name_project")
+                .values(id=eid1, tenant_id=tenant_id, name="LiteLLM", entity_type="tool", project="default")
+                .on_conflict_do_nothing(constraint="uq_entity_tenant_name_project")
             )
             await s.execute(
                 pg_insert(Entity)
-                .values(id=eid2, name="Clash", entity_type="tool", project="default")
-                .on_conflict_do_nothing(constraint="uq_entity_name_project")
+                .values(id=eid2, tenant_id=tenant_id, name="Clash", entity_type="tool", project="default")
+                .on_conflict_do_nothing(constraint="uq_entity_tenant_name_project")
             )
             # Fetch actual IDs in case of conflict
-            r1 = await s.execute(text("SELECT id FROM entities WHERE name = 'LiteLLM' AND project = 'default'"))
+            r1 = await s.execute(
+                text("SELECT id FROM entities WHERE tenant_id = :tid AND name = 'LiteLLM' AND project = 'default'"),
+                {"tid": tenant_id},
+            )
             row1 = r1.fetchone()
-            r2 = await s.execute(text("SELECT id FROM entities WHERE name = 'Clash' AND project = 'default'"))
+            r2 = await s.execute(
+                text("SELECT id FROM entities WHERE tenant_id = :tid AND name = 'Clash' AND project = 'default'"),
+                {"tid": tenant_id},
+            )
             row2 = r2.fetchone()
             eid1 = row1[0]
             eid2 = row2[0]
@@ -130,6 +138,7 @@ async def step3_seed_data(db_url: str) -> bool:
                 pg_insert(Relationship)
                 .values(
                     id=uuid.uuid4(),
+                    tenant_id=tenant_id,
                     source_entity_id=eid1,
                     target_entity_id=eid2,
                     relation_type="configures",

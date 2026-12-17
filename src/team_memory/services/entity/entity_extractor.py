@@ -26,7 +26,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from team_memory.config.llm import LLMConfig
 from team_memory.storage.database import get_session
-from team_memory.storage.models import Entity, ExperienceEntity, Relationship
+from team_memory.storage.models import Entity, Experience, ExperienceEntity, Relationship
+from team_memory.storage.tenant_context import get_current_tenant_id
 
 logger = logging.getLogger("team_memory.entity_extractor")
 
@@ -218,12 +219,15 @@ async def _upsert_entity(
     description: str,
     aliases: list[str],
     project: str,
+    tenant_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    """Upsert entity by (name, project), return its UUID."""
+    """Upsert entity by (tenant_id, name, project), return its UUID."""
+    resolved_tenant_id = tenant_id or get_current_tenant_id()
     stmt = (
         pg_insert(Entity)
         .values(
             id=uuid.uuid4(),
+            tenant_id=resolved_tenant_id,
             name=name,
             entity_type=entity_type,
             description=description or None,
@@ -232,7 +236,7 @@ async def _upsert_entity(
             project=project,
         )
         .on_conflict_do_update(
-            constraint="uq_entity_name_project",
+            constraint="uq_entity_tenant_name_project",
             set_={
                 "source_count": text("entities.source_count + 1"),
                 "entity_type": entity_type,
@@ -249,7 +253,13 @@ async def _upsert_entity(
     if result:
         return result[0]
     # Fallback: fetch existing
-    existing = await session.execute(select(Entity.id).where(Entity.name == name, Entity.project == project))
+    existing = await session.execute(
+        select(Entity.id).where(
+            Entity.tenant_id == resolved_tenant_id,
+            Entity.name == name,
+            Entity.project == project,
+        )
+    )
     row2 = existing.fetchone()
     return row2[0] if row2 else uuid.uuid4()
 
@@ -260,12 +270,15 @@ async def _upsert_relationship(
     target_id: uuid.UUID,
     relation_type: str,
     experience_id: str,
+    tenant_id: uuid.UUID | None = None,
 ) -> None:
     """Upsert relationship and add evidence."""
+    resolved_tenant_id = tenant_id or get_current_tenant_id()
     stmt = (
         pg_insert(Relationship)
         .values(
             id=uuid.uuid4(),
+            tenant_id=resolved_tenant_id,
             source_entity_id=source_id,
             target_entity_id=target_id,
             relation_type=relation_type,
@@ -293,11 +306,14 @@ async def _upsert_experience_entity(
     experience_id: uuid.UUID,
     entity_id: uuid.UUID,
     role: str,
+    tenant_id: uuid.UUID | None = None,
 ) -> None:
     """Upsert experience-entity link."""
+    resolved_tenant_id = tenant_id or get_current_tenant_id()
     stmt = (
         pg_insert(ExperienceEntity)
         .values(
+            tenant_id=resolved_tenant_id,
             experience_id=experience_id,
             entity_id=entity_id,
             role=role,
@@ -365,6 +381,16 @@ class EntityExtractor:
         exp_uuid = uuid.UUID(experience_id)
 
         async with get_session(self._db_url) as session:
+            exp_tenant_id = get_current_tenant_id()
+            try:
+                t_row = (
+                    await session.execute(select(Experience.tenant_id).where(Experience.id == exp_uuid))
+                ).fetchone()
+                if t_row and isinstance(t_row[0], uuid.UUID):
+                    exp_tenant_id = t_row[0]
+            except Exception:
+                pass
+
             # Map entity name -> UUID
             name_to_id: dict[str, uuid.UUID] = {}
 
@@ -376,15 +402,23 @@ class EntityExtractor:
                     description=ent.description,
                     aliases=ent.aliases,
                     project=project,
+                    tenant_id=exp_tenant_id,
                 )
                 name_to_id[ent.name] = eid
-                await _upsert_experience_entity(session, exp_uuid, eid, ent.role)
+                await _upsert_experience_entity(session, exp_uuid, eid, ent.role, tenant_id=exp_tenant_id)
 
             for rel in result.relationships:
                 src_id = name_to_id.get(rel.source)
                 tgt_id = name_to_id.get(rel.target)
                 if src_id and tgt_id and src_id != tgt_id:
-                    await _upsert_relationship(session, src_id, tgt_id, rel.relation_type, experience_id)
+                    await _upsert_relationship(
+                        session,
+                        src_id,
+                        tgt_id,
+                        rel.relation_type,
+                        experience_id,
+                        tenant_id=exp_tenant_id,
+                    )
 
             await session.commit()
             logger.info(

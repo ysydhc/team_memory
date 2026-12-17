@@ -629,8 +629,13 @@ async def _maybe_write_search_log(
             if verdict is not None:
                 extra_kwargs["is_noise"] = True
                 extra_kwargs["noise_reason"] = verdict.value
+            elif len(query) > 300 or len(query.strip()) > 300:
+                extra_kwargs["is_noise"] = True
+                extra_kwargs["noise_reason"] = "rule"
         except Exception:
-            pass
+            if len(query) > 300 or len(query.strip()) > 300:
+                extra_kwargs["is_noise"] = True
+                extra_kwargs["noise_reason"] = "rule"
 
     effective_project = _infer_recall_project(None, project, query_text=query)
     if results and effective_project in ("default", "team_memory"):
