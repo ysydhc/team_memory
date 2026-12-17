@@ -1,7 +1,7 @@
 """Unit tests for project-name canonicalization.
 
 Canonicalization is the single source of truth shared by every write path, so
-"adx-sdk-android", a full path, and "MySampleApp" all collapse to one stable
+"mobile-sdk-android", a full path, and "MySampleApp" all collapse to one stable
 slug — otherwise recall (which filters by exact project match) fragments.
 """
 
@@ -17,10 +17,10 @@ class TestCanonicalizeProjectName:
     @pytest.mark.parametrize(
         "raw,expected",
         [
-            ("adx-sdk-android", "adx_sdk_android"),
-            ("adx_sdk_android", "adx_sdk_android"),
-            ("mobile-platform/adx-sdk-android", "adx_sdk_android"),
-            ("mobile-platform\\adx-sdk-android", "adx_sdk_android"),
+            ("mobile-sdk-android", "mobile_sdk_android"),
+            ("mobile_sdk_android", "mobile_sdk_android"),
+            ("mobile-platform/mobile-sdk-android", "mobile_sdk_android"),
+            ("mobile-platform\\mobile-sdk-android", "mobile_sdk_android"),
             ("agent/team_doc", "team_doc"),
             ("MySampleApp", "mysampleapp"),
             ("key-map", "key_map"),
@@ -39,5 +39,5 @@ class TestCanonicalizeProjectName:
         assert canonicalize_project_name("   ") == ""
 
     def test_idempotent(self):
-        once = canonicalize_project_name("mobile-platform/adx-sdk-android")
+        once = canonicalize_project_name("mobile-platform/mobile-sdk-android")
         assert canonicalize_project_name(once) == once

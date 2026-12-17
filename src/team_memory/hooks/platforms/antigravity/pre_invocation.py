@@ -47,7 +47,7 @@ _NOISE_PREFIXES = (
     "comments on artifact uri:",
     "the following is the codex agent history",
     "the following is a summary of the conversation history",
-    "ugate token:",
+    "auth token:",
     "eyj0exaioijkv1qilcjalgc",
     "traceback (most recent call last):",
     "sdk-fast-check failed on ",

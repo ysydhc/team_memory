@@ -46,14 +46,14 @@ class TestBuiltinDeHardcoding:
         builtins = project_resolver._BUILTIN_SHORTHAND_ALIASES
         assert set(builtins.keys()) == {"team_doc", "team_memory"}
         for removed in (
-            "adx-sdk-android",
-            "adx-sdk-ios",
-            "inapp-dsp",
-            "inapp-adx",
-            "adx-neo",
-            "inapp-jump",
+            "mobile-sdk-android",
+            "mobile-sdk-ios",
+            "bid-dsp",
+            "ad-exchange",
+            "bid-engine",
+            "click-tracker",
             "agent-common",
-            "inapp-game-dollshooter",
+            "sample-game-shooter",
             "phone_pilot",
         ):
             assert removed not in builtins
@@ -70,24 +70,24 @@ class TestConfigTomlProjectAliases:
 url = "http://127.0.0.1:9111"
 
 [project_aliases]
-adx-sdk-android = ["adx-sdk-android", "adx_sdk_android", "adx_android"]
-inapp-game-dollshooter = ["dollshooter", "doll_shooter"]
+mobile-sdk-android = ["mobile-sdk-android", "mobile_sdk_android", "mobile_android"]
+sample-game-shooter = ["dollshooter", "doll_shooter"]
 """.strip(),
             encoding="utf-8",
         )
 
         loaded = project_resolver.reload_config_aliases(cfg_file)
-        assert "adx-sdk-android" in loaded
-        assert "dollshooter" in loaded["inapp-game-dollshooter"]
+        assert "mobile-sdk-android" in loaded
+        assert "dollshooter" in loaded["sample-game-shooter"]
 
-        assert project_resolver.resolve_alias("adx_android") == "adx_sdk_android"
-        assert project_resolver.resolve_alias("dollshooter") == "inapp_game_dollshooter"
+        assert project_resolver.resolve_alias("mobile_android") == "mobile_sdk_android"
+        assert project_resolver.resolve_alias("dollshooter") == "sample_game_shooter"
 
         proj, is_explicit = project_resolver.resolve_multi_root_project(
             workspace_roots=[],
             prompt="帮我排查 dollshooter 结算页的问题",
         )
-        assert proj == "inapp_game_dollshooter"
+        assert proj == "sample_game_shooter"
         assert is_explicit is True
 
     def test_client_config_load_and_sources_include_project_aliases(self, tmp_path: Path) -> None:
@@ -152,21 +152,21 @@ class TestMultiTenantAliasIsolation:
         tenant_a = uuid.UUID("55555555-5555-4555-8555-555555555555")
         tenant_b = uuid.UUID("66666666-6666-4666-8666-666666666666")
 
-        project_resolver.register_tenant_aliases(tenant_a, {"adx-sdk-android": ["adx_android"]})
+        project_resolver.register_tenant_aliases(tenant_a, {"mobile-sdk-android": ["mobile_android"]})
 
         proj_a, explicit_a = project_resolver.resolve_multi_root_project(
             workspace_roots=[],
-            prompt="修复 adx_android 激励视频加载超时问题",
+            prompt="修复 mobile_android 激励视频加载超时问题",
             tenant_id=tenant_a,
         )
-        assert proj_a == "adx_sdk_android"
+        assert proj_a == "mobile_sdk_android"
         assert explicit_a is True
 
-        # Tenant B does not have adx_android configured
+        # Tenant B does not have mobile_android configured
         proj_b, explicit_b = project_resolver.resolve_multi_root_project(
             workspace_roots=[],
-            prompt="修复 adx_android 激励视频加载超时问题",
+            prompt="修复 mobile_android 激励视频加载超时问题",
             tenant_id=tenant_b,
         )
-        assert proj_b != "adx_sdk_android"
+        assert proj_b != "mobile_sdk_android"
         assert explicit_b is False

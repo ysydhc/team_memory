@@ -3,7 +3,7 @@
 Historically, experiences were written via the MCP server (which normalized
 names to snake_case) while archives came through Web/CLI paths that stored the
 raw client value. The result: the same project lived under several names
-("adx-sdk-android", "mobile-platform/adx-sdk-android", "agent/team_doc"...),
+("mobile-sdk-android", "mobile-platform/mobile-sdk-android", "agent/team_doc"...),
 and since recall filters by exact project match, those records were invisible
 to the project's searches.
 
@@ -27,9 +27,9 @@ depends_on = None
 
 # variant → canonical
 _MERGE_MAP = {
-    "adx-sdk-android": "adx_sdk_android",
-    "mobile-platform-adx-sdk-android": "adx_sdk_android",
-    "mobile-platform/adx-sdk-android": "adx_sdk_android",
+    "mobile-sdk-android": "mobile_sdk_android",
+    "mobile-platform-mobile-sdk-android": "mobile_sdk_android",
+    "mobile-platform/mobile-sdk-android": "mobile_sdk_android",
     "agent/team_doc": "team_memory",
     "team_doc": "team_memory",
     "team_memory_project": "team_memory",

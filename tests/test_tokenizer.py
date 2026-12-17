@@ -43,7 +43,7 @@ class TestTokenizeTechnicalIdentifiers:
             ("use_worktree.sh", "use_worktree.sh use_worktree use worktree sh"),
             ("MAX_RETRY_COUNT", "max_retry_count max retry count"),
             # Hyphenated / error codes
-            ("adx-sdk-518", "adx-sdk-518 adx sdk 518"),
+            ("app-sdk-518", "app-sdk-518 app sdk 518"),
             ("ERR-404-TIMEOUT", "err-404-timeout err 404 timeout"),
             # Version numbers
             ("v0.3.5", "v0.3.5 0.3.5"),
@@ -60,7 +60,7 @@ class TestTokenizeTechnicalIdentifiers:
     def test_simple_fallback_matches_identifier_expansion(self) -> None:
         assert _tokenize_simple("AdLifecycleMonitor") == "adlifecyclemonitor ad lifecycle monitor"
         assert _tokenize_simple("ADXManager") == "adxmanager adx manager"
-        assert _tokenize_simple("adx-sdk-518") == "adx-sdk-518 adx sdk 518"
+        assert _tokenize_simple("app-sdk-518") == "app-sdk-518 app sdk 518"
         assert _tokenize_simple("use_worktree.sh") == "use_worktree.sh use_worktree use worktree sh"
         assert _tokenize_simple("v0.3.5") == "v0.3.5 0.3.5"
 
@@ -111,10 +111,10 @@ class TestTokenizeMixed:
         assert result == "修复 adlifecyclemonitor ad lifecycle monitor 内存 泄漏"
 
     def test_mixed_hyphen_script_and_chinese(self) -> None:
-        result = tokenize("排查adx-sdk-518与use_worktree.sh冲突")
+        result = tokenize("排查app-sdk-518与use_worktree.sh冲突")
         assert (
             result
-            == "排查 adx-sdk-518 adx sdk 518 与 use_worktree.sh use_worktree use worktree sh 冲突"
+            == "排查 app-sdk-518 app sdk 518 与 use_worktree.sh use_worktree use worktree sh 冲突"
         )
 
     def test_dedup_and_symbol_filtering(self) -> None:
@@ -163,8 +163,8 @@ class TestFtsWriteReadAlignment:
     """Verify write-side tsvector expression and read-side tsquery share identical lexemes."""
 
     def test_partial_keyword_matches_indexed_tokens(self) -> None:
-        indexed_doc = set(tokenize("修复 AdLifecycleMonitor 与 use_worktree.sh 在 adx-sdk-518 的冲突").split())
-        for query in ("Lifecycle", "Monitor", "worktree", "518", "adx-sdk-518", "AdLifecycleMonitor"):
+        indexed_doc = set(tokenize("修复 AdLifecycleMonitor 与 use_worktree.sh 在 app-sdk-518 的冲突").split())
+        for query in ("Lifecycle", "Monitor", "worktree", "518", "app-sdk-518", "AdLifecycleMonitor"):
             query_tokens = set(tokenize(query).split())
             assert query_tokens & indexed_doc, f"query {query!r} ({query_tokens}) failed to overlap {indexed_doc}"
 
@@ -175,7 +175,7 @@ class TestFtsWriteReadAlignment:
 
         expr = _build_fts_tsvector_expr(
             title="AdLifecycleMonitor 修复",
-            description="处理 adx-sdk-518 与 use_worktree.sh 异常",
+            description="处理 app-sdk-518 与 use_worktree.sh 异常",
             solution="升级到 v0.3.5",
             tags=["ADXManager"],
         )
@@ -196,7 +196,7 @@ class TestFtsWriteReadAlignment:
 
         from team_memory.storage.query_builders import _build_hybrid_tsquery
 
-        for raw_query in ("Lifecycle", "adx-sdk-518", "AdLifecycleMonitor", "use_worktree.sh 报错"):
+        for raw_query in ("Lifecycle", "app-sdk-518", "AdLifecycleMonitor", "use_worktree.sh 报错"):
             ts_q = _build_hybrid_tsquery(tokenize(raw_query))
             compiled = ts_q.compile(dialect=postgresql.dialect())
             assert compiled is not None

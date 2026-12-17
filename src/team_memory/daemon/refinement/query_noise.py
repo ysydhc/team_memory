@@ -87,7 +87,7 @@ _BARE_PROJECT_OR_TICKET_RE = re.compile(
 _TECH_SIGNAL_RE = re.compile(
     r"(?:"
     r"\b(?:iOS|Android|SDK|API|MCP|SQL|RPC|HTTP|HTTPS|JSON|YAML|Protobuf|OpenRTB|MRAID|VAST|RRF|FTS|HNSW|LLM|OOM|ANR|Crash|dSYM|ProGuard|R8|Gradle|Xcode|CocoaPods|SPM|Redis|PostgreSQL|pgvector|Docker|Alembic|Pydantic|FastAPI|Daemon|Janitor|AutoDream|Reranker|Embedding)\b"
-    r"|\b[A-Z][a-z]+[A-Z][A-Za-z0-9_]*\b"  # CamelCase e.g. AdMasterSDK, SwitchOnManager
+    r"|\b[A-Z][a-z]+[A-Z][A-Za-z0-9_]*\b"  # CamelCase e.g. SampleAdSDK, SwitchOnManager
     r"|\b[a-z][a-z0-9]*_[a-z0-9_]+\b"  # snake_case e.g. search_logs, is_noise
     r"|\b[A-Za-z0-9_-]+\.(?:py|go|kt|java|m|mm|h|swift|ts|tsx|js|yaml|yml|json|proto|sql|sh)\b"
     r")",

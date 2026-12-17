@@ -3,13 +3,13 @@
 
 Scans PostgreSQL tables (`experiences`, `archives`, `entities`, `search_logs`,
 `personal_memories`) for:
-  1. Worktree branch-prefixed orphan projects (e.g. `adx_sdk_android_adx_sdk_535`
-     -> `adx_sdk_android`, `adx_sdk_ios_e2e_verify` -> `adx_sdk_ios`).
+  1. Worktree branch-prefixed orphan projects (e.g. `mobile_sdk_android_sdk_535`
+     -> `mobile_sdk_android`, `mobile_sdk_ios_e2e_verify` -> `mobile_sdk_ios`).
   2. DSH Ticket Worktree temporary directory projects ending with a 12-char hex
      hash (`_[0-9a-f]{12}$`), routed semantically (Option B1) or uniformly to
      `inapp_all` (Option B2 via `--hex-mode hub`).
-  3. Non-canonical hyphenated project names (e.g. `adx-sdk-android` ->
-     `adx_sdk_android`).
+  3. Non-canonical hyphenated project names (e.g. `mobile-sdk-android` ->
+     `mobile_sdk_android`).
 
 Safe & idempotent:
   - Defaults to `--dry-run` (read-only preview).
@@ -53,12 +53,12 @@ PROJECT_TABLES = (
 
 # Known canonical prefixes that spawned branch-suffixed worktree dirs
 WORKTREE_PREFIX_TARGETS: tuple[tuple[str, str], ...] = (
-    ("adx_sdk_android_", "adx_sdk_android"),
-    ("adx_sdk_ios_", "adx_sdk_ios"),
-    ("inapp_adx_", "inapp_adx"),
-    ("inapp_dsp_", "inapp_dsp"),
-    ("inapp_jump_", "inapp_jump"),
-    ("adx_neo_", "adx_neo"),
+    ("mobile_sdk_android_", "mobile_sdk_android"),
+    ("mobile_sdk_ios_", "mobile_sdk_ios"),
+    ("ad_exchange_", "ad_exchange"),
+    ("bid_dsp_", "bid_dsp"),
+    ("click_tracker_", "click_tracker"),
+    ("bid_engine_", "bid_engine"),
     ("agent_common_", "agent_common"),
     ("phone_pilot_", "phone_pilot"),
     ("team_memory_", "team_memory"),
@@ -71,17 +71,17 @@ HEX12_RE = re.compile(r"_[0-9a-f]{12}$")
 # Checked in order against the slug (with trailing _<12hex> stripped).
 _HEX_SEMANTIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
-        "adx_sdk_ios",
+        "mobile_sdk_ios",
         (
             "ios",
             "biz9",
             "biz8",
             "endcard",
-            "spec_copilot_icafe_commit",
+            "spec_copilot_ticket_commit",
         ),
     ),
     (
-        "adx_sdk_android",
+        "mobile_sdk_android",
         (
             "android",
         ),
@@ -103,7 +103,7 @@ _HEX_SEMANTIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "common_changes",
             "sdk_parity",
             "agy_dsh_dual_mode",
-            "spec_icafe_cr_flow",
+            "spec_ticket_cr_flow",
             "slim_spec_copilot",
         ),
     ),
@@ -155,7 +155,7 @@ def detect_project_mapping(
         if target != project:
             return (target, "dsh_ticket_hex")
 
-    # 3. Non-canonical hyphenated names (e.g. adx-sdk-android -> adx_sdk_android)
+    # 3. Non-canonical hyphenated names (e.g. mobile-sdk-android -> mobile_sdk_android)
     if include_hyphenated and "-" in project:
         canon = canonicalize_project_name(project)
         if canon and canon != project and canon in existing_projects:
@@ -521,7 +521,7 @@ def main() -> None:
     parser.add_argument(
         "--no-hyphenated",
         action="store_true",
-        help="Skip normalizing hyphenated project names (e.g. adx-sdk-android -> adx_sdk_android).",
+        help="Skip normalizing hyphenated project names (e.g. mobile-sdk-android -> mobile_sdk_android).",
     )
     args = parser.parse_args()
     asyncio.run(

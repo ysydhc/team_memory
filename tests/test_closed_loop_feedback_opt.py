@@ -47,8 +47,8 @@ class TestP12PreInvocationNoiseFilter:
             "============================= test session starts ==============================",
             "=== test session starts ===",
             "Traceback (most recent call last):\n  File \"app.py\", line 1",
-            "sdk-fast-check failed on adx-sdk-ios",
-            "[工作区锁定: /Users/dev/Work/worktrees/adx-sdk-ios (fix/test)]",
+            "sdk-fast-check failed on mobile-sdk-ios",
+            "[工作区锁定: /Users/dev/Work/worktrees/mobile-sdk-ios (fix/test)]",
             "diff --git a/src/foo.py b/src/foo.py",
         ]
         for prompt in noise_cases:
@@ -479,13 +479,13 @@ class TestRadicalOptimizationGates:
         # Noise blocked at 0ms
         assert classify_noise_rule("本会话做了什么工作？") is not None
         assert classify_noise_rule("本会话还要哪些工作未完成？") is not None
-        assert classify_noise_rule("adx_sdk_android") is not None
-        assert classify_noise_rule("adx-sdk-999 agent-common") is not None
+        assert classify_noise_rule("mobile_sdk_android") is not None
+        assert classify_noise_rule("app-sdk-999 agent-common") is not None
         assert classify_noise_rule("当前所有工具调用均被本地环境的 pre-tool hook 拦截") is not None
         assert classify_noise_rule("iOS clang syntax check failed ADMCrashReportTests.m") is not None
 
         # Real engineering prompts protected from LLM IntentGate mis-kill
-        real_ios = "我需要测试在ios真机上，sdk在启动阶段时，上报的设备指纹特征信息，需要你依次启动 AdMasterSDK 和 Max"
+        real_ios = "我需要测试在ios真机上，sdk在启动阶段时，上报的设备指纹特征信息，需要你依次启动 SampleAdSDK 和 Max"
         assert classify_noise_rule(real_ios) is None
         assert has_technical_retrieval_signal(real_ios) is True
 
@@ -507,19 +507,19 @@ class TestRadicalOptimizationGates:
 
         # First valid turn passes
         ok, reason = _should_buffer_for_attribution(
-            app, "conv-1", "AdMasterSDK crash fix", [{"id": "exp-2"}, {"id": "exp-1"}]
+            app, "conv-1", "SampleAdSDK crash fix", [{"id": "exp-2"}, {"id": "exp-1"}]
         )
         assert (ok, reason) == (True, "ok")
 
         # Second turn with identical card set (even in different order) deduplicated
         ok, reason = _should_buffer_for_attribution(
-            app, "conv-1", "AdMasterSDK crash follow up", [{"id": "exp-1"}, {"id": "exp-2"}]
+            app, "conv-1", "SampleAdSDK crash follow up", [{"id": "exp-1"}, {"id": "exp-2"}]
         )
         assert (ok, reason) == (False, "session_dedup")
 
         # Different card set in same conversation still buffered (zero information loss)
         ok, reason = _should_buffer_for_attribution(
-            app, "conv-1", "AdMasterSDK banner fix", [{"id": "exp-3"}]
+            app, "conv-1", "SampleAdSDK banner fix", [{"id": "exp-3"}]
         )
         assert (ok, reason) == (True, "ok")
 

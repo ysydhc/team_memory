@@ -39,7 +39,7 @@ def _init_repo_with_commit(repo_dir: Path) -> None:
 class TestGitWorktreeProjectResolution:
     def test_worktree_resolves_to_main_repo_name(self, tmp_path: Path) -> None:
         """Main repo and git worktree (plus nested subdirs) must infer identical project name."""
-        main_repo = tmp_path / "adx-sdk-android"
+        main_repo = tmp_path / "mobile-sdk-android"
         _init_repo_with_commit(main_repo)
 
         nested_main = main_repo / "app" / "src"
@@ -51,14 +51,14 @@ class TestGitWorktreeProjectResolution:
         nested_wt = worktree_dir / "app" / "src"
         nested_wt.mkdir(parents=True, exist_ok=True)
 
-        assert infer_project_name(str(main_repo)) == "adx_sdk_android"
-        assert infer_project_name(str(nested_main)) == "adx_sdk_android"
-        assert infer_project_name(str(worktree_dir)) == "adx_sdk_android"
-        assert infer_project_name(str(nested_wt)) == "adx_sdk_android"
+        assert infer_project_name(str(main_repo)) == "mobile_sdk_android"
+        assert infer_project_name(str(nested_main)) == "mobile_sdk_android"
+        assert infer_project_name(str(worktree_dir)) == "mobile_sdk_android"
+        assert infer_project_name(str(nested_wt)) == "mobile_sdk_android"
 
     def test_tm_toml_overrides_worktree_git_name(self, tmp_path: Path) -> None:
         """Priority chain: .tm.toml explicit name > git main repo name > dir basename."""
-        main_repo = tmp_path / "adx-sdk-android"
+        main_repo = tmp_path / "mobile-sdk-android"
         _init_repo_with_commit(main_repo)
 
         worktree_dir = tmp_path / "wt_override_1234567890ab"
@@ -66,7 +66,7 @@ class TestGitWorktreeProjectResolution:
         (worktree_dir / ".tm.toml").write_text('[project]\nname = "custom-override"\n', encoding="utf-8")
 
         assert infer_project_name(str(worktree_dir)) == "custom_override"
-        assert infer_project_name(str(main_repo)) == "adx_sdk_android"
+        assert infer_project_name(str(main_repo)) == "mobile_sdk_android"
 
     def test_bare_repo_falls_back_to_origin_remote_or_dir_name(self, tmp_path: Path) -> None:
         """Bare repo resolves from origin remote URL, or strips .git from bare dir name."""
@@ -83,7 +83,7 @@ class TestGitWorktreeProjectResolution:
 
     def test_older_git_without_path_format_absolute_fallback(self, tmp_path: Path) -> None:
         """Simulate older git where --path-format=absolute fails and relative --git-common-dir is used."""
-        main_repo = tmp_path / "adx-sdk-ios"
+        main_repo = tmp_path / "mobile-sdk-ios"
         _init_repo_with_commit(main_repo)
         worktree_dir = tmp_path / "ios_exp_click_result_653b785dc360"
         _git(["worktree", "add", "-b", "feature/ios-exp", str(worktree_dir)], main_repo)
@@ -96,8 +96,8 @@ class TestGitWorktreeProjectResolution:
             return real_run_git(args, cwd)
 
         with patch("team_memory.project_resolver._run_git", side_effect=fake_run_git):
-            assert _git_repo_name(str(worktree_dir)) == "adx-sdk-ios"
-            assert infer_project_name(str(worktree_dir)) == "adx_sdk_ios"
+            assert _git_repo_name(str(worktree_dir)) == "mobile-sdk-ios"
+            assert infer_project_name(str(worktree_dir)) == "mobile_sdk_ios"
 
     def test_non_git_directory_falls_back_to_basename(self, tmp_path: Path) -> None:
         plain_dir = tmp_path / "Plain-Project"
@@ -108,11 +108,11 @@ class TestGitWorktreeProjectResolution:
     @pytest.mark.parametrize(
         "url,expected",
         [
-            ("https://github.com/org/adx-sdk-android.git", "adx-sdk-android"),
-            ("https://github.com/org/adx-sdk-android/", "adx-sdk-android"),
+            ("https://github.com/org/mobile-sdk-android.git", "mobile-sdk-android"),
+            ("https://github.com/org/mobile-sdk-android/", "mobile-sdk-android"),
             ("git@git.example.com:org/mobile/mobile-sdk-ios.git", "mobile-sdk-ios"),
             ("ssh://git@host:2222/team/team_doc.git", "team_doc"),
-            ("/local/path/to/inapp-adx.git", "inapp-adx"),
+            ("/local/path/to/ad-exchange.git", "ad-exchange"),
             ("", None),
         ],
     )

@@ -17,31 +17,19 @@ from team_memory.utils.project import (
 
 logger = logging.getLogger("team_memory")
 
-_CROSS_PROJECT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+_DEFAULT_CROSS_PROJECT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
-        "adx_sdk_ios",
+        "mobile_sdk_ios",
         (
-            "adx_sdk_ios",
-            "adx-sdk-ios",
-            "admfunnel",
-            "admslottemplate",
-            "admadrequestinfo",
-            "admrewardedvideo",
-            "admfullscreen",
-            "admsplash",
-            "admbanner",
-            "adminterstitial",
-            "admnative",
-            "admwebview",
+            "mobile_sdk_ios",
+            "mobile-sdk-ios",
         ),
     ),
     (
-        "adx_sdk_android",
+        "mobile_sdk_android",
         (
-            "adx_sdk_android",
-            "adx-sdk-android",
-            "cc.admaster.android",
-            "admaster.android",
+            "mobile_sdk_android",
+            "mobile-sdk-android",
         ),
     ),
     (
@@ -54,22 +42,6 @@ _CROSS_PROJECT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        "mediago_ads_skills",
-        (
-            "mediago_ads_skills",
-            "mediago-ads-skills",
-            "mediago_ads",
-        ),
-    ),
-    (
-        "inapp_game_crystal_mist",
-        (
-            "inapp_game_crystal_mist",
-            "crystal_mist",
-            "crystal-mist",
-        ),
-    ),
-    (
         "ad_learning",
         (
             "ad_learning",
@@ -77,6 +49,57 @@ _CROSS_PROJECT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
 )
+
+
+def _get_cross_project_hints() -> list[tuple[str, tuple[str, ...]]]:
+    """Build cross-project hints from built-in defaults, local config.toml aliases, and env JSON."""
+    import json as _json
+
+    merged: dict[str, list[str]] = {
+        slug: list(hints) for slug, hints in _DEFAULT_CROSS_PROJECT_HINTS
+    }
+    try:
+        from team_memory.client_config import load_client_config
+
+        cfg = load_client_config()
+        raw_aliases = cfg.get("project_aliases")
+        if isinstance(raw_aliases, dict):
+            for k, v in raw_aliases.items():
+                canon = normalize_project_name(str(k))
+                if not canon or canon in ("team_memory", "team_doc", "default"):
+                    continue
+                bucket = merged.setdefault(canon, [canon])
+                if isinstance(v, list):
+                    for item in v:
+                        s = str(item).strip().lower()
+                        if s and s not in bucket:
+                            bucket.append(s)
+                elif isinstance(v, str) and v.strip():
+                    target = normalize_project_name(v.strip())
+                    t_bucket = merged.setdefault(target, [target])
+                    s = str(k).strip().lower()
+                    if s and s not in t_bucket:
+                        t_bucket.append(s)
+    except Exception:
+        pass
+
+    env_raw = os.environ.get("TM_CROSS_PROJECT_HINTS_JSON", "").strip()
+    if env_raw:
+        try:
+            extra = _json.loads(env_raw)
+            if isinstance(extra, dict):
+                for slug, kws in extra.items():
+                    canon = normalize_project_name(str(slug))
+                    if canon and isinstance(kws, list):
+                        bucket = merged.setdefault(canon, [canon])
+                        for kw in kws:
+                            s = str(kw).strip().lower()
+                            if s and s not in bucket:
+                                bucket.append(s)
+        except Exception:
+            pass
+
+    return [(slug, tuple(kws)) for slug, kws in merged.items()]
 
 _TM_SELF_HINTS: tuple[str, ...] = (
     "team_memory",
@@ -124,7 +147,7 @@ def _infer_recall_project(
         combined_parts.extend(str(t) for t in tags if t)
     haystack = " ".join(combined_parts).lower()
     if haystack:
-        for proj_slug, hints in _CROSS_PROJECT_HINTS:
+        for proj_slug, hints in _get_cross_project_hints():
             if any(h in haystack for h in hints):
                 return proj_slug
 

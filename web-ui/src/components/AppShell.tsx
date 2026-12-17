@@ -251,7 +251,7 @@ export function AppShell({
                 </label>
                 <Input
                   autoFocus
-                  placeholder="例如：ADX-SDK 团队"
+                  placeholder="例如：Mobile-SDK 团队"
                   value={newOrgName}
                   onChange={(e) => setNewOrgName(e.target.value)}
                 />

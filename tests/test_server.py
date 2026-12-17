@@ -480,7 +480,7 @@ class TestMemorySave:
 
         mock_parent = MagicMock()
         mock_parent.id = parent_id
-        mock_parent.title = "adx-sdk-android-attribution"
+        mock_parent.title = "mobile-sdk-android-attribution"
         mock_parent.description = "Auto-created group"
         mock_parent.solution = None
         mock_parent.tags = []
@@ -492,7 +492,7 @@ class TestMemorySave:
             "id": str(child_id),
             "title": "Attribution v3 fix",
             "exp_status": "published",
-            "group_key": "adx-sdk-android-attribution",
+            "group_key": "mobile-sdk-android-attribution",
             "parent_id": str(parent_id),
         }
 
@@ -506,7 +506,7 @@ class TestMemorySave:
         with (
             _patch_app_context(mock_app),
             _patch_user(),
-            patch(f"{_P}._resolve_project", return_value="adx_sdk_android"),
+            patch(f"{_P}._resolve_project", return_value="mobile_sdk_android"),
             patch(f"{_SAVE}.get_session") as mock_get_session,
             patch(
                 "team_memory.storage.repository.ExperienceRepository.create",
@@ -532,7 +532,7 @@ class TestMemorySave:
                 title="Attribution v3 fix",
                 problem="Duplicate activation report on cold start",
                 solution="Use MMKV atomic flag",
-                group_key="adx-sdk-android-attribution",
+                group_key="mobile-sdk-android-attribution",
             )
 
         data = json.loads(result)
@@ -540,7 +540,7 @@ class TestMemorySave:
         assert data["data"]["id"] == str(child_id)
         mock_repo_create.assert_awaited_once()
         assert mock_repo_create.call_args.kwargs["parent_id"] == parent_id
-        assert mock_repo_create.call_args.kwargs["group_key"] == "adx-sdk-android-attribution"
+        assert mock_repo_create.call_args.kwargs["group_key"] == "mobile-sdk-android-attribution"
 
 
 # ============================================================

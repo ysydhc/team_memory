@@ -669,9 +669,8 @@ class TestFourDefensesMultiTenantRLS:
         """Verify Tenant A StalenessVerifier never sees or mutates Tenant B experiences."""
         import os
 
-        from sqlalchemy import select, text
-
         from dotenv import load_dotenv
+        from sqlalchemy import select, text
 
         load_dotenv(".env")
         from team_memory.bootstrap import _resolve_db_url

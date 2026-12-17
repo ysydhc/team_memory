@@ -171,26 +171,26 @@ class TestSiblingProjectFallback:
         from team_memory.config.search import SearchConfig
         from team_memory.services.search.search_orchestrator import resolve_fallback_projects
 
-        cfg = SearchConfig(sibling_projects={"inapp_adx": ["adx_neo", "xsdk_proto"]})
-        assert resolve_fallback_projects("adx-sdk-ios", source="mcp", search_config=cfg) == [
-            "adx_sdk_android",
+        cfg = SearchConfig(sibling_projects={"ad_exchange": ["bid_engine", "sdk_proto"]})
+        assert resolve_fallback_projects("mobile-sdk-ios", source="mcp", search_config=cfg) == [
+            "mobile_sdk_android",
             "*",
         ]
-        assert resolve_fallback_projects("adx_sdk_android", source="hook", search_config=cfg) == [
-            "adx_sdk_ios",
+        assert resolve_fallback_projects("mobile_sdk_android", source="hook", search_config=cfg) == [
+            "mobile_sdk_ios",
             "*",
         ]
-        assert resolve_fallback_projects("inapp-adx", source="mcp", search_config=cfg) == [
-            "adx_neo",
-            "xsdk_proto",
+        assert resolve_fallback_projects("ad-exchange", source="mcp", search_config=cfg) == [
+            "bid_engine",
+            "sdk_proto",
             "*",
         ]
-        assert resolve_fallback_projects("adx-sdk-ios", source="web", search_config=cfg) is None
+        assert resolve_fallback_projects("mobile-sdk-ios", source="web", search_config=cfg) is None
         assert resolve_fallback_projects("*", source="mcp", search_config=cfg) is None
 
     @pytest.mark.asyncio
     async def test_fts_backfills_from_sibling_when_primary_has_partial_hits(self):
-        """Even when adx_sdk_ios has 1 hit (< max_results=5), sibling adx_sdk_android hits backfill."""
+        """Even when mobile_sdk_ios has 1 hit (< max_results=5), sibling mobile_sdk_android hits backfill."""
         from team_memory.config.search import CacheConfig, RetrievalConfig, SearchConfig
         from team_memory.services.search.search_pipeline import SearchPipeline, SearchRequest
 
@@ -203,14 +203,14 @@ class TestSiblingProjectFallback:
         )
 
         async def _fake_fts(*, project=None, **_kwargs):
-            if project == "adx_sdk_ios":
-                return [{"id": "ios-1", "title": "iOS 猜你喜欢移植", "project": "adx_sdk_ios", "fts_rank": 1.4}]
-            if project == "adx_sdk_android":
+            if project == "mobile_sdk_ios":
+                return [{"id": "ios-1", "title": "iOS 猜你喜欢移植", "project": "mobile_sdk_ios", "fts_rank": 1.4}]
+            if project == "mobile_sdk_android":
                 return [
-                    {"id": "and-1", "title": "Android 猜你喜欢 6件套", "project": "adx_sdk_android", "fts_rank": 1.8},
-                    {"id": "and-2", "title": "Android 猜你喜欢 CTR 修复", "project": "adx_sdk_android", "fts_rank": 1.8},
-                    {"id": "and-3", "title": "Android 猜你喜欢安全回滚", "project": "adx_sdk_android", "fts_rank": 1.6},
-                    {"id": "and-4", "title": "Android 猜你喜欢 UI 优化", "project": "adx_sdk_android", "fts_rank": 1.4},
+                    {"id": "and-1", "title": "Android 猜你喜欢 6件套", "project": "mobile_sdk_android", "fts_rank": 1.8},
+                    {"id": "and-2", "title": "Android 猜你喜欢 CTR 修复", "project": "mobile_sdk_android", "fts_rank": 1.8},
+                    {"id": "and-3", "title": "Android 猜你喜欢安全回滚", "project": "mobile_sdk_android", "fts_rank": 1.6},
+                    {"id": "and-4", "title": "Android 猜你喜欢 UI 优化", "project": "mobile_sdk_android", "fts_rank": 1.4},
                 ]
             return [{"id": "other-1", "title": "Noise", "project": "other", "fts_rank": 9.9}]
 
@@ -219,9 +219,9 @@ class TestSiblingProjectFallback:
 
         req = SearchRequest(
             query="猜你喜欢",
-            project="adx_sdk_ios",
+            project="mobile_sdk_ios",
             max_results=5,
-            fallback_projects=["adx_sdk_android", "*"],
+            fallback_projects=["mobile_sdk_android", "*"],
         )
         items = await pipeline._fts_search(mock_repo, "猜你喜欢", 10, req)
         returned_ids = [it.data["id"] for it in items]

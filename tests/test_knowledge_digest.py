@@ -121,12 +121,12 @@ def test_parse_mastered_items_and_state(tmp_path: Path):
     topics_dir = tmp_path / "topics"
     topics_dir.mkdir()
     (topics_dir / "dev-machine-ops.md").write_text(
-        "# Dev Ops\n- [x] **Worktree 隔离流程**\n- [ ] GKE 日志取证\n- [X] iCode CR 门禁\n",
+        "# Dev Ops\n- [x] **Worktree 隔离流程**\n- [ ] GKE 日志取证\n- [X] Gerrit CR 门禁\n",
         encoding="utf-8",
     )
     mastered = parse_mastered_items(topics_dir)
     assert mastered == {
-        "dev-machine-ops": ["**Worktree 隔离流程**", "iCode CR 门禁"]
+        "dev-machine-ops": ["**Worktree 隔离流程**", "Gerrit CR 门禁"]
     }
 
     # Missing state file returns safe defaults
@@ -157,7 +157,7 @@ def test_extract_cli_signature_and_drafts_insights(tmp_path: Path):
         CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT);
         CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, created_at TEXT);
         CREATE TABLE tool_observations (id INTEGER PRIMARY KEY, session_id TEXT, tool_name TEXT, command_summary TEXT, succeeded INTEGER, created_at TEXT);
-        INSERT INTO sessions VALUES ('s1', 'adx_sdk_android');
+        INSERT INTO sessions VALUES ('s1', 'mobile_sdk_android');
         INSERT INTO messages VALUES (1, 's1', 'user', 'Header Bidding 和 Waterfall 到底什么区别？', '2026-12-01 10:00:00');
         INSERT INTO messages VALUES (2, 's1', 'assistant', '区别在于...', '2026-12-01 10:00:05');
         INSERT INTO tool_observations VALUES (1, 's1', 'run_command', 'cd /tmp && adb reverse tcp:18080 tcp:18080', 1, '2026-12-01 10:01:00');

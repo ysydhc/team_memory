@@ -290,7 +290,7 @@ class TestOpRecallProgressiveTelemetry:
     async def test_op_recall_cross_project_inference_and_l1_project_preserved(self) -> None:
         raw_results = _make_realistic_experiences(4)
         for item in raw_results:
-            item["project"] = "adx_sdk_ios"
+            item["project"] = "mobile_sdk_ios"
         dummy_search = _DummyOrchestratedSearch(results=raw_results)
 
         mock_orchestrator = MagicMock()
@@ -315,7 +315,7 @@ class TestOpRecallProgressiveTelemetry:
                 db_url="postgresql+asyncpg://localhost/test",
                 settings=mock_settings,
                 embedding_provider=MagicMock(),
-                query="ADMFunnel reportEvent ADMSlotTemplate render",
+                query="mobile-sdk-ios ViewController lifecycle render",
                 project=None,
                 include_user_profile=False,
                 include_archives=False,
@@ -324,11 +324,11 @@ class TestOpRecallProgressiveTelemetry:
 
         # L1 summary cards (rank 3 & 4) preserve 'project'
         assert payload["results"][2]["disclosure_level"] == "summary"
-        assert payload["results"][2]["project"] == "adx_sdk_ios"
+        assert payload["results"][2]["project"] == "mobile_sdk_ios"
 
-        # Both search_orchestrator.search and write_search_log receive inferred 'adx_sdk_ios'
-        assert mock_orchestrator.search.call_args.kwargs["project"] == "adx_sdk_ios"
-        assert mock_write_log.call_args.kwargs["project"] == "adx_sdk_ios"
+        # Both search_orchestrator.search and write_search_log receive inferred 'mobile_sdk_ios'
+        assert mock_orchestrator.search.call_args.kwargs["project"] == "mobile_sdk_ios"
+        assert mock_write_log.call_args.kwargs["project"] == "mobile_sdk_ios"
 
 
 if __name__ == "__main__":

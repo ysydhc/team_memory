@@ -247,7 +247,7 @@ class TestMemoryJanitor:
         a1 = MagicMock()
         a1.id = "arch-1"
         a1.title = "Android WebView Blank Fix"
-        a1.project = "adx-sdk-android"
+        a1.project = "mobile-sdk-android"
         a1.content_type = "architecture_refactor"
         a1.status = "draft"
         a1.solution_doc = "A" * 250
@@ -259,7 +259,7 @@ class TestMemoryJanitor:
         a2 = MagicMock()
         a2.id = "arch-2"
         a2.title = "Android WebView Blank Fix"
-        a2.project = "adx_sdk_android"
+        a2.project = "mobile_sdk_android"
         a2.content_type = "session_archive"
         a2.status = "draft"
         a2.solution_doc = "A" * 220
@@ -291,7 +291,7 @@ class TestMemoryJanitor:
         assert result["promoted_draft_count"] == 1
         assert result["deduped_archive_count"] == 1
         assert a1.content_type == "tech_design"
-        assert a1.project == "adx_sdk_android"
+        assert a1.project == "mobile_sdk_android"
         assert a1.status == "published"
         mock_session.delete.assert_called_once_with(a2)
 

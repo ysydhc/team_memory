@@ -103,7 +103,7 @@ _BUILTIN_TECH_ENTITIES: frozenset[str] = frozenset(
         "sdk",
         "adx",
         "dsp",
-        "mediago",
+        "openrtb",
         "applovin",
         "max",
         "bidding",

@@ -57,8 +57,8 @@ def _normalize_aliases_spec(raw: Any) -> dict[str, list[str]]:
     """Normalize a project_aliases mapping into ``{canonical: [alias, ...]}``.
 
     Accepts either:
-      - ``{"adx-sdk-android": ["adx_android", "adx-sdk-android"]}`` (canonical -> list[str])
-      - ``{"adx_android": "adx-sdk-android"}`` (alias -> canonical str)
+      - ``{"mobile-sdk-android": ["mobile_android", "mobile-sdk-android"]}`` (canonical -> list[str])
+      - ``{"mobile_android": "mobile-sdk-android"}`` (alias -> canonical str)
     """
     if not isinstance(raw, dict):
         return {}
@@ -364,14 +364,14 @@ def canonicalize_project_name(name: str) -> str:
 
     Rules (single source of truth for every write path):
       1. Path-like input → take the last segment (git/dir basename),
-         so "mobile-platform/adx-sdk-android" → "adx-sdk-android".
+         so "mobile-platform/mobile-sdk-android" → "mobile-sdk-android".
       2. Lowercase.
       3. Collapse any run of separators ( - . space / \\ ) into "_".
       4. Strip leading/trailing underscores.
 
     Examples:
-      "adx-sdk-android"                     → "adx_sdk_android"
-      "mobile-platform/adx-sdk-android" → "adx_sdk_android"
+      "mobile-sdk-android"                     → "mobile_sdk_android"
+      "mobile-platform/mobile-sdk-android" → "mobile_sdk_android"
       "MySampleApp"                          → "mysampleapp"
     """
     import re
@@ -476,8 +476,8 @@ def match_file_to_candidate_root(
 ) -> str | None:
     """Match a target file path to one of *candidate_roots*, including external Git worktrees.
 
-    Safety rules against false positives (e.g. ``xsdk`` vs ``xsdk-proto``, ``adx`` vs
-    ``adx-sdk-ios``, or leaf filenames like ``agent-common-notes.md``):
+    Safety rules against false positives (e.g. ``sdk`` vs ``sdk-proto``, ``mobile`` vs
+    ``mobile-sdk-ios``, or leaf filenames like ``agent-common-notes.md``):
       1. Direct root containment (longest root path wins).
       2. Exact directory ancestor segment ``/<repo_basename>/`` (longest basename wins).
       3. External worktree directory segment ``/<repo_basename>-<suffix>/`` ONLY on
@@ -491,7 +491,7 @@ def match_file_to_candidate_root(
              or cleaned ``/tmp`` worktrees), require ``<suffix>`` to contain a digit
              (e.g. ``559``, ``559-opt2``, ``wt1``) or start with an explicit worktree token
              (``wt``, ``worktree``, ``feature``, ``opt``, ``fix``, etc.), preventing
-             ``xsdk-proto`` or ``adx-sdk-ios`` from matching ``xsdk`` or ``adx``.
+             ``sdk-proto`` or ``mobile-sdk-ios`` from matching ``sdk`` or ``mobile``.
     """
     raw_tf = (file_path or "").strip()
     if not raw_tf or not candidate_roots:
@@ -556,7 +556,7 @@ def match_file_to_candidate_root(
             if anc.is_absolute() and anc.exists():
                 dot_git = anc / ".git"
                 if dot_git.is_dir():
-                    # Standalone repository (e.g. xsdk-proto/.git/) — never treat as worktree of xsdk
+                    # Standalone repository (e.g. sdk-proto/.git/) — never treat as worktree of xsdk
                     continue
                 if dot_git.is_file():
                     try:

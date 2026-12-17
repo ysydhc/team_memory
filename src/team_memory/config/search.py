@@ -76,7 +76,7 @@ class SearchConfig(BaseModel):
     )
     sibling_projects: dict[str, list[str]] = Field(
         default_factory=dict,
-        description="Explicit cross-project sibling map (e.g. {'adx_sdk_ios': ['adx_sdk_android']}).",
+        description="Explicit cross-project sibling map (e.g. {'mobile_sdk_ios': ['mobile_sdk_android']}).",
     )
     auto_platform_siblings: bool = Field(
         default=True,

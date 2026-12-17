@@ -14,7 +14,7 @@ def normalize_project_name(project: str | None) -> str:
 
     Canonicalization (lowercase, path-basename, separators → "_") is applied
     first so that every write path produces a single stable form regardless of
-    whether the caller sent "adx-sdk-android", a full path, or "MySampleApp".
+    whether the caller sent "mobile-sdk-android", a full path, or "MySampleApp".
     Alias resolution runs on the canonical slug.
     """
     if not project:

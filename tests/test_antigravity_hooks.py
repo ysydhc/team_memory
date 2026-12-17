@@ -431,21 +431,21 @@ class TestAntigravityMultiRootAndTurnState:
 
         mock_start = httpx.Response(
             200,
-            text=json.dumps({"l0_manifest": "[TM L0 Manifest | project=adx_sdk_ios]"}),
+            text=json.dumps({"l0_manifest": "[TM L0 Manifest | project=mobile_sdk_ios]"}),
             request=httpx.Request("POST", "http://127.0.0.1:3901/hooks/session_start"),
         )
         stdin_payload = {
             "conversationId": "conv-multi-1",
             "workspacePaths": [
                 "/work/ad_learning",
-                "/work/acme/adx-sdk-android",
-                "/work/acme/adx-sdk-ios",
+                "/work/acme/mobile-sdk-android",
+                "/work/acme/mobile-sdk-ios",
                 "/work/acme/agent-common",
             ],
-            "cwd": "/work/acme/adx-sdk-android",
+            "cwd": "/work/acme/mobile-sdk-android",
             "lastUserInput": (
-                "<CONTEXT_SUMMARY>Previously touched adx-sdk-android</CONTEXT_SUMMARY>\n"
-                "<USER_REQUEST>\n请在 /work/acme/adx-sdk-ios 工程中补齐竞价参数\n</USER_REQUEST>\n"
+                "<CONTEXT_SUMMARY>Previously touched mobile-sdk-android</CONTEXT_SUMMARY>\n"
+                "<USER_REQUEST>\n请在 /work/acme/mobile-sdk-ios 工程中补齐竞价参数\n</USER_REQUEST>\n"
                 "<ADDITIONAL_METADATA>time=now</ADDITIONAL_METADATA>"
             ),
         }
@@ -458,10 +458,10 @@ class TestAntigravityMultiRootAndTurnState:
             sess_start_main()
 
         sent_json = mock_post.call_args.kwargs["json"]
-        assert sent_json["workspace_roots"][0] == "/work/acme/adx-sdk-ios"
-        assert sent_json["prompt"] == "请在 /work/acme/adx-sdk-ios 工程中补齐竞价参数"
+        assert sent_json["workspace_roots"][0] == "/work/acme/mobile-sdk-ios"
+        assert sent_json["prompt"] == "请在 /work/acme/mobile-sdk-ios 工程中补齐竞价参数"
         out = json.loads(buf.getvalue().strip())
-        assert "project=adx_sdk_ios" in out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        assert "project=mobile_sdk_ios" in out["injectSteps"][0]["systemMessage"]["systemMessage"]
 
     def test_pre_invocation_reads_last_user_input_and_skips_mid_turn_via_tail_state(
         self, tmp_path: Path
@@ -487,8 +487,8 @@ class TestAntigravityMultiRootAndTurnState:
         )
         stdin_base = {
             "conversationId": f"conv-pre-{tmp_path.name}",
-            "workspacePaths": ["/work/adx-sdk-android", "/work/agent-common"],
-            "cwd": "/work/adx-sdk-android",
+            "workspacePaths": ["/work/mobile-sdk-android", "/work/agent-common"],
+            "cwd": "/work/mobile-sdk-android",
             "transcriptPath": str(t_file),
             "lastUserInput": "<USER_REQUEST>优化 agent-common 的门禁脚本</USER_REQUEST>",
         }
@@ -570,7 +570,7 @@ class TestAntigravityMultiRootAndTurnState:
         from team_memory.daemon.runtime.config import DaemonConfig
         from team_memory.hooks.platforms.antigravity.stop import main as stop_main
 
-        ws_android = tmp_path / "adx-sdk-android"
+        ws_android = tmp_path / "mobile-sdk-android"
         ws_common = tmp_path / "agent-common"
         for d in (ws_android, ws_common):
             d.mkdir()
@@ -607,7 +607,7 @@ class TestAntigravityMultiRootAndTurnState:
         assert sent_payload["target_files"] == ["/tmp/agent-common-559-opt2/scripts/pre-cr-gate.sh"]
 
         async with ConversationBuffer(db_path=str(tmp_path / "after.db")) as conv_buf:
-            await conv_buf.ensure_session("conv-stop-wt", "adx_sdk_android")
+            await conv_buf.ensure_session("conv-stop-wt", "mobile_sdk_android")
             sink = MagicMock()
             refiner = MagicMock()
             refiner.mark_for_refinement = AsyncMock(return_value=None)
@@ -651,12 +651,12 @@ class TestAntigravityMultiRootAndTurnState:
 
         ws_xsdk = tmp_path / "xsdk"
         ws_common = tmp_path / "agent-common"
-        sibling_proto = tmp_path / "xsdk-proto"
+        sibling_proto = tmp_path / "sdk-proto"
         for d in (ws_xsdk, ws_common, sibling_proto):
             d.mkdir()
             (d / ".git").mkdir()  # Standalone git repos (.git is a directory)
 
-        # 1. Reading xsdk-proto/adx.proto when only xsdk & agent-common are mounted must NOT mis-match xsdk
+        # 1. Reading sdk-proto/adx.proto when only xsdk & agent-common are mounted must NOT mis-match xsdk
         assert (
             match_file_to_candidate_root(
                 str(sibling_proto / "adx.proto"),
@@ -666,7 +666,7 @@ class TestAntigravityMultiRootAndTurnState:
         )
         assert (
             match_file_to_candidate_root(
-                "/virtual/dev/adx-sdk-ios/SampleAdSDK/Foo.m",
+                "/virtual/dev/mobile-sdk-ios/SampleAdSDK/Foo.m",
                 ["/work/adx", "/work/agent-common"],
             )
             is None
@@ -682,10 +682,10 @@ class TestAntigravityMultiRootAndTurnState:
         # Sticky project must remain intact when target_files belongs to an unmounted sibling repo
         proj, is_exp = resolve_multi_root_project(
             workspace_roots=["/work/adx", "/work/agent-common"],
-            target_files=["/virtual/dev/adx-sdk-ios/SampleAdSDK/Foo.m"],
-            sticky_project="adx_sdk_ios",
+            target_files=["/virtual/dev/mobile-sdk-ios/SampleAdSDK/Foo.m"],
+            sticky_project="mobile_sdk_ios",
         )
-        assert proj == "adx_sdk_ios"
+        assert proj == "mobile_sdk_ios"
         assert is_exp is False
 
         # 3. Verified linked git worktree (.git file pointing to <main>/.git/worktrees/<wt>) MUST match
@@ -746,7 +746,7 @@ class TestAntigravityMultiRootAndTurnState:
             text=json.dumps({"l1_context": "[TM L1 Context]\n- [tm://exp/1] Tip"}),
             request=httpx.Request("POST", "http://127.0.0.1:3901/hooks/before_prompt"),
         )
-        conv_id = f"conv-no-tf-{tmp_path.name}"
+        conv_id = f"conv-no-tf-{tmp_path.parent.name}-{tmp_path.name}"
         for step_i, expected_calls in ((1, 1), (3, 0), (5, 0)):
             stdin_obj = {
                 "conversationId": conv_id,

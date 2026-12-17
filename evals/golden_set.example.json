@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "generated_at": "2026-01-01T00:00:00+00:00",
+  "total_queries": 3,
+  "project_distribution": {
+    "team_memory": 1,
+    "phone_pilot": 1,
+    "mobile_sdk_android": 1
+  },
+  "queries": [
+    {
+      "id": "gs_001",
+      "project": "team_memory",
+      "query": "PostgreSQL FORCE RLS worker session returns 0 rows",
+      "freq": 2,
+      "used_hits": 2,
+      "expected_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "candidate_previews": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "score": 0.045,
+          "title": "Set app.current_tenant_id explicitly in standalone PostgreSQL worker sessions"
+        }
+      ]
+    },
+    {
+      "id": "gs_002",
+      "project": "phone_pilot",
+      "query": "uiautomator compressed hierarchy missing child nodes",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "candidate_previews": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "score": 0.038,
+          "title": "Disable compressed layout hierarchy before dumping Android UI tree"
+        }
+      ]
+    },
+    {
+      "id": "gs_003",
+      "project": "mobile_sdk_android",
+      "query": "Android 15 edge-to-edge bottom navigation inset overlap",
+      "freq": 1,
+      "used_hits": 1,
+      "expected_ids": [
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "candidate_previews": [
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "score": 0.041,
+          "title": "Pass explicit portrait flag instead of Application context orientation"
+        }
+      ]
+    }
+  ]
+}

@@ -62,9 +62,9 @@ class TestScopeNormalization:
         assert normalize_scope("context") == ("global", None, "dynamic")
 
     def test_project_scope_with_project_preserved(self) -> None:
-        assert normalize_scope("project", project="adx-sdk-android") == (
+        assert normalize_scope("project", project="mobile-sdk-android") == (
             "project",
-            "adx-sdk-android",
+            "mobile-sdk-android",
             "static",
         )
 
@@ -92,7 +92,7 @@ class TestScopeRoutingAndBudgetedInjection:
                 user_id="alice",
                 content="Android 专属习惯：排查上报先看 Logcat Funnel 埋点",
                 scope="project",
-                project="adx-sdk-android",
+                project="mobile-sdk-android",
                 priority=75,
                 _similarity=0.60,
             ),
@@ -101,7 +101,7 @@ class TestScopeRoutingAndBudgetedInjection:
                 user_id="alice",
                 content="iOS 专属习惯：检查 PrivacyInfo.xcprivacy",
                 scope="project",
-                project="adx-sdk-ios",
+                project="mobile-sdk-ios",
                 priority=95,
                 _similarity=0.95,
             ),
@@ -126,7 +126,7 @@ class TestScopeRoutingAndBudgetedInjection:
             profile_android = await svc.build_profile_for_user(
                 user_id="alice",
                 current_context="排查埋点问题",
-                project="adx-sdk-android",
+                project="mobile-sdk-android",
                 max_items=8,
                 max_tokens=400,
             )

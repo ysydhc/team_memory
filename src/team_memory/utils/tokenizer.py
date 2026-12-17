@@ -83,7 +83,7 @@ def _expand_ascii_token(token: str) -> list[str]:
         AdLifecycleMonitor -> ['adlifecyclemonitor', 'ad', 'lifecycle', 'monitor']
         ADXManager         -> ['adxmanager', 'adx', 'manager']
         use_worktree.sh    -> ['use_worktree.sh', 'use_worktree', 'use', 'worktree', 'sh']
-        adx-sdk-518        -> ['adx-sdk-518', 'adx', 'sdk', '518']
+        app-sdk-518        -> ['app-sdk-518', 'adx', 'sdk', '518']
         v0.3.5             -> ['v0.3.5', '0.3.5']
     """
     lower = token.lower()
