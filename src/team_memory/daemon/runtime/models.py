@@ -93,3 +93,25 @@ class RecallQuery(BaseModel):
     query: str | None = None
     project: str | None = None
     max_results: int = 5
+
+
+class ArchiveHookPayload(BaseModel):
+    """Payload for POST /hooks/archive (unified session archive + experience refinement)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    conversation_id: str
+    title: str = ""
+    project: str = ""
+    cwd: str = ""
+    repo_root: str = ""
+    workspace_roots: list[str] = Field(default_factory=list)
+    source: str = "paseo"
+    provider: str = ""
+    archived_at: str = ""
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    tool_observations: list[dict[str, Any]] = Field(default_factory=list)
+    extract_experience: bool = True
+    create_archive: bool = True
+    force: bool = False
+    wait: bool = False

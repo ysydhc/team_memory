@@ -4,6 +4,7 @@ POST /hooks/after_response
 POST /hooks/session_start
 POST /hooks/before_prompt
 POST /hooks/session_end
+POST /hooks/archive
 POST /hooks/mcp_callback
 POST /hooks/session_timeout_check
 """
@@ -27,7 +28,7 @@ from team_memory.daemon.refinement.pipeline import (
     process_tool_observation,
 )
 from team_memory.daemon.runtime.app import _detect_source, send_daemon_alert
-from team_memory.daemon.runtime.models import HookPayload, MCPCallbackPayload
+from team_memory.daemon.runtime.models import ArchiveHookPayload, HookPayload, MCPCallbackPayload
 from team_memory.services.search.search_log_writer import (
     SearchLogWriter,
     evaluate_rule_based_adoption,
@@ -763,6 +764,60 @@ async def hook_session_end(request: Request) -> dict[str, Any]:
         "[WRITE] session_end → conversation=%s flushed=%s",
         payload.conversation_id[:8] if payload.conversation_id else "?",
         flushed,
+    )
+    return result
+
+
+@router.post("/hooks/archive")
+async def hook_archive(request: Request) -> dict[str, Any]:
+    """Unified archive hook endpoint: experience refinement + L0/L1/L2 session archive."""
+    from team_memory.daemon.refinement.session_archiver import process_session_archive
+
+    app = request.app
+    raw = await request.json()
+    capture = getattr(app.state, "payload_capture", None)
+    if capture:
+        await capture.capture("/hooks/archive", raw, source=_detect_source(raw))
+    payload = ArchiveHookPayload.model_validate(raw)
+
+    bg_tasks: set[Any] | None = getattr(app.state, "archive_tasks", None)
+    if bg_tasks is None:
+        bg_tasks = set()
+        app.state.archive_tasks = bg_tasks
+
+    result = await process_session_archive(
+        input_data=payload.model_dump(),
+        config=app.state.config,
+        sink=app.state.sink,
+        buf=app.state.buf,
+        background_tasks=bg_tasks,
+    )
+
+    if payload.conversation_id:
+        try:
+            agg_res = await run_session_aggregate_attribution(app, payload.conversation_id)
+            if agg_res.get("attributed", 0) > 0:
+                result["session_aggregate_attribution"] = agg_res
+        except Exception as agg_err:
+            logger.debug("[ARCHIVE] session aggregate attribution skipped: %s", agg_err)
+
+    metrics = getattr(app.state, "metrics", None)
+    if metrics:
+        metrics.record(
+            "hook_calls_total",
+            1,
+            {
+                "source": payload.source or "paseo",
+                "event": "archive",
+                "project": str(result.get("project") or "unknown"),
+            },
+        )
+    logger.info(
+        "[ARCHIVE] hook_archive → conversation=%s status=%s exp_queued=%s arch_queued=%s",
+        payload.conversation_id[:8] if payload.conversation_id else "?",
+        result.get("status"),
+        result.get("experience_queued", False),
+        result.get("archive_queued", False),
     )
     return result
 

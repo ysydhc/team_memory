@@ -31,14 +31,16 @@ _op_draft_publish = None
 _op_save = None
 _op_recall = None
 _op_context = None
+_op_archive_upsert = None
 
 
 def _ensure_ops() -> None:
     """首次调用时从 team_memory 导入 op_* 函数。"""
-    global _op_draft_save, _op_draft_publish, _op_save, _op_recall, _op_context
+    global _op_draft_save, _op_draft_publish, _op_save, _op_recall, _op_context, _op_archive_upsert
     if _op_draft_save is not None:
         return
     from team_memory.services.memory.memory_operations import (
+        op_archive_upsert,
         op_context,
         op_draft_publish,
         op_draft_save,
@@ -51,6 +53,7 @@ def _ensure_ops() -> None:
     _op_save = op_save
     _op_recall = op_recall
     _op_context = op_context
+    _op_archive_upsert = op_archive_upsert
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +155,25 @@ class TMSink(ABC):
     ) -> dict:
         """Mark old_experience_id as superseded by new_experience_id (optional sink hook)."""
         return {"resolved": False, "old_id": old_experience_id, "new_id": new_experience_id}
+
+    async def archive_upsert(
+        self,
+        *,
+        title: str,
+        solution_doc: str,
+        content_type: str = "session_archive",
+        value_summary: str | None = None,
+        tags: list[str] | None = None,
+        overview: str | None = None,
+        conversation_summary: str | None = None,
+        raw_conversation: str | None = None,
+        linked_experience_ids: list[str] | None = None,
+        project: str | None = None,
+        scope: str = "session",
+        scope_ref: str | None = None,
+    ) -> dict:
+        """Create or update a session/project archive (optional sink hook)."""
+        return {"error": True, "message": "archive_upsert not implemented", "code": "not_implemented"}
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +362,43 @@ class LocalTMSink(TMSink):
             new_experience_id=new_experience_id,
             reason=reason or "Superseded during daemon refinement",
             actor=self._user,
+        )
+
+    async def archive_upsert(
+        self,
+        *,
+        title: str,
+        solution_doc: str,
+        content_type: str = "session_archive",
+        value_summary: str | None = None,
+        tags: list[str] | None = None,
+        overview: str | None = None,
+        conversation_summary: str | None = None,
+        raw_conversation: str | None = None,
+        linked_experience_ids: list[str] | None = None,
+        project: str | None = None,
+        scope: str = "session",
+        scope_ref: str | None = None,
+    ) -> dict:
+        """Create or update an archive via op_archive_upsert."""
+        _ensure_ops()
+        ctx = _daemon_context()
+        return await _op_archive_upsert(
+            self._user,
+            archive_service=ctx.archive_service,
+            settings=ctx.settings,
+            title=title,
+            solution_doc=solution_doc,
+            content_type=content_type,
+            value_summary=value_summary,
+            tags=tags,
+            overview=overview,
+            conversation_summary=conversation_summary,
+            raw_conversation=raw_conversation,
+            linked_experience_ids=linked_experience_ids,
+            project=project,
+            scope=scope,
+            scope_ref=scope_ref,
         )
 
 
@@ -566,6 +625,47 @@ class RemoteTMSink(TMSink):
                 experience_id,
                 exc_info=True,
             )
+
+    async def archive_upsert(
+        self,
+        *,
+        title: str,
+        solution_doc: str,
+        content_type: str = "session_archive",
+        value_summary: str | None = None,
+        tags: list[str] | None = None,
+        overview: str | None = None,
+        conversation_summary: str | None = None,
+        raw_conversation: str | None = None,
+        linked_experience_ids: list[str] | None = None,
+        project: str | None = None,
+        scope: str = "session",
+        scope_ref: str | None = None,
+    ) -> dict:
+        """Create or update an archive via POST /api/v1/mcp/archive-upsert."""
+        body: dict[str, Any] = {
+            "title": title,
+            "solution_doc": solution_doc,
+            "content_type": content_type,
+            "scope": scope,
+        }
+        if value_summary is not None:
+            body["value_summary"] = value_summary
+        if tags is not None:
+            body["tags"] = tags
+        if overview is not None:
+            body["overview"] = overview
+        if conversation_summary is not None:
+            body["conversation_summary"] = conversation_summary
+        if raw_conversation is not None:
+            body["raw_conversation"] = raw_conversation
+        if linked_experience_ids is not None:
+            body["linked_experience_ids"] = linked_experience_ids
+        if project is not None:
+            body["project"] = project
+        if scope_ref is not None:
+            body["scope_ref"] = scope_ref
+        return await self._request("POST", "/api/v1/mcp/archive-upsert", body)
 
 
 # ---------------------------------------------------------------------------

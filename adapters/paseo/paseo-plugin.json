@@ -1,0 +1,14 @@
+{
+  "id": "tm-archive",
+  "name": "TeamMemory Auto Archive",
+  "description": "Extracts structured experiences and writes session archives to TeamMemory when archiving agents or workspaces",
+  "requirements": {
+    "paseo": ">=0.21.5"
+  },
+  "translations": {
+    "zh-CN": {
+      "name": "TeamMemory 自动归档",
+      "description": "在归档会话或工作区时自动提取结构化经验并沉淀 L1/L2 会话归档至 TeamMemory"
+    }
+  }
+}

@@ -83,6 +83,8 @@ def _detect_source(payload: dict) -> str:
         return "hermes"
     if "tool_use_id" in payload:
         return "mcp"
+    if payload.get("source") == "paseo":
+        return "paseo"
     return "unknown"
 
 

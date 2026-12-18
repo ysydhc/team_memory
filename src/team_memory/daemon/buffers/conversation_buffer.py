@@ -110,6 +110,19 @@ CREATE INDEX IF NOT EXISTS idx_tool_obs_session
 ON tool_observations(session_id)
 """
 
+_CREATE_SESSION_ARCHIVE_RECORDS = """
+CREATE TABLE IF NOT EXISTS session_archive_records (
+    scope_ref TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    project TEXT NOT NULL DEFAULT 'default',
+    content_hash TEXT NOT NULL DEFAULT '',
+    archive_id TEXT DEFAULT '',
+    archive_title TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
 
 class ConversationBuffer:
     """Async SQLite-backed conversation buffer.
@@ -143,6 +156,7 @@ class ConversationBuffer:
         await self._db.execute(_CREATE_SEARCH_CORR_INDEX)
         await self._db.execute(_CREATE_TOOL_OBSERVATIONS)
         await self._db.execute(_CREATE_TOOL_OBS_INDEX)
+        await self._db.execute(_CREATE_SESSION_ARCHIVE_RECORDS)
         # Enable WAL for crash safety (skip for in-memory DB)
         if self._db_path != ":memory:":
             await self._db.execute("PRAGMA journal_mode=WAL")
@@ -783,3 +797,59 @@ class ConversationBuffer:
     async def find_pending_by_title(self, title: str, project: str) -> str | None:
         """Backward compat: not needed in new model."""
         return None
+
+    # ------------------------------------------------------------------
+    # Session archive idempotency records
+    # ------------------------------------------------------------------
+
+    async def get_archive_record(self, scope_ref: str) -> dict[str, Any] | None:
+        """Return persisted archive record for a given scope_ref, or None."""
+        if not scope_ref:
+            return None
+        db = self._require_db()
+        cursor = await db.execute(
+            "SELECT * FROM session_archive_records WHERE scope_ref = ?",
+            (scope_ref,),
+        )
+        row = await cursor.fetchone()
+        return self._row_to_dict(row) if row else None
+
+    async def upsert_archive_record(
+        self,
+        *,
+        scope_ref: str,
+        session_id: str,
+        project: str,
+        content_hash: str,
+        archive_id: str = "",
+        archive_title: str = "",
+        status: str = "archived",
+    ) -> None:
+        """Insert or update idempotency state for a session archive."""
+        if not scope_ref:
+            return
+        db = self._require_db()
+        now = datetime.now(timezone.utc).isoformat()
+        await db.execute(
+            """
+            INSERT INTO session_archive_records
+                (scope_ref, session_id, project, content_hash, archive_id, archive_title, status, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(scope_ref) DO UPDATE SET
+                session_id = excluded.session_id,
+                project = excluded.project,
+                content_hash = excluded.content_hash,
+                archive_id = CASE
+                    WHEN excluded.archive_id != '' THEN excluded.archive_id
+                    ELSE session_archive_records.archive_id
+                END,
+                archive_title = CASE
+                    WHEN excluded.archive_title != '' THEN excluded.archive_title
+                    ELSE session_archive_records.archive_title
+                END,
+                status = excluded.status,
+                updated_at = excluded.updated_at
+            """,
+            (scope_ref, session_id, project or "default", content_hash, archive_id, archive_title, status, now),
+        )
+        await db.commit()

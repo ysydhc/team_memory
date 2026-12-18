@@ -1,6 +1,8 @@
-# Node / Web v2 frontend
+# Node / Web v2 frontend & Paseo adapter
 web-ui/node_modules/
 web-ui/.vite/
+adapters/paseo/node_modules
+adapters/paseo/node_modules/
 
 # Python
 __pycache__/
