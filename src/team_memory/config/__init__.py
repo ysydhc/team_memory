@@ -24,6 +24,7 @@ from team_memory.config.mcp import MCPConfig
 from team_memory.config.reranker import (
     RerankerConfig,
     RerankerCrossEncoderConfig,
+    RerankerDecisionsConfig,
     RerankerJinaConfig,
     RerankerOllamaLLMConfig,
 )
@@ -64,6 +65,7 @@ __all__ = [
     "PageIndexLiteConfig",
     "SearchConfig",
     "RerankerConfig",
+    "RerankerDecisionsConfig",
     "RerankerOllamaLLMConfig",
     "RerankerCrossEncoderConfig",
     "RerankerJinaConfig",

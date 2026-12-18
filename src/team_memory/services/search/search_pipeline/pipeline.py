@@ -62,6 +62,7 @@ class SearchPipeline(
         rerank_enabled: bool = False,
         reranker_signature: str = "none",
         rerank_max_document_chars: int = 8000,
+        rerank_trigger_mode: str = "always",
     ):
         self._embedding = embedding_provider
         self._db_url = db_url
@@ -73,6 +74,7 @@ class SearchPipeline(
         self._rerank_enabled = bool(rerank_enabled and reranker_provider is not None)
         self._reranker_signature = reranker_signature or "none"
         self._rerank_max_document_chars = max(256, int(rerank_max_document_chars))
+        self._rerank_trigger_mode = (rerank_trigger_mode or "always").strip().lower()
         self._cache = SearchCache(
             max_size=cache_config.max_size,
             ttl_seconds=cache_config.ttl_seconds,
@@ -328,18 +330,22 @@ class SearchPipeline(
 
         reranked = False
         if self._rerank_enabled and candidates:
-            stage_begin = time.monotonic()
-            candidates, reranked = await self._apply_rerank(request, candidates)
-            stage_metrics["rerank_ms"] = int((time.monotonic() - stage_begin) * 1000)
-            io_logger.log_internal(
-                "rerank",
-                {
-                    "query": (request.query or "")[:50],
-                    "candidates": len(candidates),
-                    "reranked": reranked,
-                },
-                duration_ms=stage_metrics.get("rerank_ms", 0),
-            )
+            if self._should_trigger_rerank(request, candidates):
+                stage_begin = time.monotonic()
+                candidates, reranked = await self._apply_rerank(request, candidates)
+                stage_metrics["rerank_ms"] = int((time.monotonic() - stage_begin) * 1000)
+                io_logger.log_internal(
+                    "rerank",
+                    {
+                        "query": (request.query or "")[:50],
+                        "candidates": len(candidates),
+                        "reranked": reranked,
+                    },
+                    duration_ms=stage_metrics.get("rerank_ms", 0),
+                )
+            else:
+                stage_metrics["rerank_ms"] = 0
+                stage_counts["rerank_smart_gate_skipped"] = 1
 
         # Stage 6: Adaptive Filtering (moved AFTER reranking)
         stage_begin = time.monotonic()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -42,36 +42,71 @@ class RerankerJinaConfig(BaseModel):
     top_k: int = 10
 
 
+class RerankerDecisionsConfig(BaseModel):
+    """Zero-output `/v1/decisions` reranker configuration."""
+
+    model: str | None = None
+    base_url: str | None = None
+    api_key_env: str = "GATEWAY_API_KEY"
+    api_key: str = ""
+    protocol: Literal["auto", "google", "openai"] = "auto"
+    top_k: int = 10
+    max_candidates: int = Field(
+        default=20,
+        ge=1,
+        le=1000,
+        description="Max candidates scored in a single shared-input `/v1/decisions` pass.",
+    )
+    timeout_seconds: float = Field(default=6.0, gt=0.0)
+    prior_blend_weight: float = Field(default=0.15, ge=0.0, le=0.5)
+
+
 class RerankerConfig(BaseModel):
     """Top-level reranker section (see team_memory.reranker.factory)."""
 
-    provider: Literal["none", "ollama_llm", "cross_encoder", "jina"] = "none"
+    provider: Literal["none", "auto", "decisions", "ollama_llm", "cross_encoder", "jina"] = "none"
+    trigger_mode: Literal["always", "smart_gate"] = Field(
+        default="smart_gate",
+        description="When 'smart_gate', skips cloud rerank on clear exact-identifier winners.",
+    )
     max_document_chars: int = Field(
         default=8000,
         description="Max chars per document text sent to the reranker (title+problem+solution).",
     )
+    decisions: RerankerDecisionsConfig = Field(default_factory=RerankerDecisionsConfig)
     ollama_llm: RerankerOllamaLLMConfig = Field(default_factory=RerankerOllamaLLMConfig)
     cross_encoder: RerankerCrossEncoderConfig = Field(default_factory=RerankerCrossEncoderConfig)
     jina: RerankerJinaConfig = Field(default_factory=RerankerJinaConfig)
 
-    def cache_signature(self) -> str:
+    def cache_signature(self, llm_config: Any = None) -> str:
         """Stable short string for search cache keys (provider + meaningful params).
 
-        Excludes secrets (e.g. Jina api_key); model/top_k are included so cache
-        invalidates when rerank configuration changes.
+        Excludes secrets (e.g. Jina/Decisions api_key); includes effective model,
+        base_url, top_k, max_document_chars, and trigger_mode across routed backends.
         """
         if self.provider == "none":
             return "none"
-        if self.provider == "ollama_llm":
-            c = self.ollama_llm
-            raw = f"ollama_llm|{c.model or ''}|{c.base_url or ''}|{c.top_k}|{c.batch_size}"
-            return "ollama_llm:" + hashlib.sha256(raw.encode()).hexdigest()[:16]
+        mode_tag = f"|{self.trigger_mode}|{self.max_document_chars}"
+        llm_model = getattr(llm_config, "model", "") if llm_config is not None else ""
+        llm_base = getattr(llm_config, "base_url", "") if llm_config is not None else ""
+        if self.provider in ("decisions", "auto", "ollama_llm"):
+            d = self.decisions
+            o = self.ollama_llm
+            raw = (
+                f"{self.provider}"
+                f"|dec:{d.model or ''}:{d.base_url or ''}:{d.protocol}"
+                f":{d.top_k}:{d.max_candidates}:{d.prior_blend_weight}"
+                f"|chat:{o.model or ''}:{o.base_url or ''}:{o.top_k}:{o.batch_size}:{o.prompt_template or ''}"
+                f"|llm:{llm_model or ''}:{llm_base or ''}"
+                f"{mode_tag}"
+            )
+            return f"{self.provider}:" + hashlib.sha256(raw.encode()).hexdigest()[:16]
         if self.provider == "cross_encoder":
             c = self.cross_encoder
-            raw = f"cross_encoder|{c.model_name}|{c.device}|{c.top_k}"
+            raw = f"cross_encoder|{c.model_name}|{c.device}|{c.top_k}{mode_tag}"
             return "ce:" + hashlib.sha256(raw.encode()).hexdigest()[:16]
         if self.provider == "jina":
             c = self.jina
-            raw = f"jina|{c.model}|{c.top_k}"
+            raw = f"jina|{c.model}|{c.top_k}{mode_tag}"
             return "jina:" + hashlib.sha256(raw.encode()).hexdigest()[:16]
         return "unknown"

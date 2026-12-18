@@ -65,14 +65,61 @@ class SearchRankingMixin:
         import httpx
 
         from team_memory.config.llm import resolve_default_llm_base_url
+        from team_memory.services.llm.decisions_client import (
+            DecisionQuestion,
+            DecisionsClient,
+            is_decision_model,
+        )
+        from team_memory.services.llm.egress_guard import assert_egress_safe
 
         top_slice = candidates[:5]
         base_url = (getattr(self._llm_config, "base_url", "") or resolve_default_llm_base_url()).rstrip("/")
         if not base_url.endswith("/v1"):
             base_url = f"{base_url}/v1"
         model = getattr(self._llm_config, "model", "") or os.environ.get("TM_LLM_MODEL", "gpt-4o-mini")
+        protocol = getattr(self._llm_config, "protocol", "auto")
         api_key_env = getattr(self._llm_config, "api_key_env", "GATEWAY_API_KEY")
         api_key = os.environ.get(api_key_env, "") or getattr(self._llm_config, "api_key", "") or "none"
+
+        if is_decision_model(model, protocol=protocol):
+            blocks = [
+                f"[cand_{idx}] {(c.data.get('title') or '')[:160]}\n"
+                f"{(c.data.get('solution') or c.data.get('description') or '')[:240]}"
+                for idx, c in enumerate(top_slice)
+            ]
+            questions = [
+                DecisionQuestion(
+                    name=f"cand_{idx}",
+                    kind="boolean",
+                    instructions=f"候选片段 [cand_{idx}] 是否与查询问题真正相关？",
+                )
+                for idx in range(len(top_slice))
+            ]
+            try:
+                dec_client = DecisionsClient(
+                    base_url=base_url,
+                    model=model,
+                    api_key="" if api_key == "none" else api_key,
+                    protocol=protocol,
+                    timeout=timeout_seconds,
+                )
+                batch = await asyncio.wait_for(
+                    dec_client.decide(
+                        f"查询: {query[:300]}\n\n" + "\n\n".join(blocks),
+                        questions,
+                        caller="crag_verifier",
+                    ),
+                    timeout=timeout_seconds,
+                )
+                filtered = [
+                    top_slice[i]
+                    for i in range(len(top_slice))
+                    if (batch.answers.get(f"cand_{i}") and batch.answers[f"cand_{i}"].probability >= 0.5)
+                ]
+                return filtered if filtered else candidates
+            except Exception as exc:
+                logger.debug("CRAG decisions verifier skipped/timed out (%s); keeping candidates", exc)
+                return candidates
 
         items_payload = [
             {
@@ -101,6 +148,7 @@ class SearchRankingMixin:
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
         async def _call() -> list[int]:
+            assert_egress_safe([prompt, payload["messages"][1]["content"]], caller="crag_verifier")
             async with httpx.AsyncClient(timeout=timeout_seconds) as client:
                 resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
                 resp.raise_for_status()
@@ -137,6 +185,52 @@ class SearchRankingMixin:
         if len(text) > max_c:
             text = text[:max_c] + "…"
         return text or "(empty)"
+
+    def _should_trigger_rerank(
+        self,
+        request: SearchRequest,
+        candidates: list[SearchResultItem],
+    ) -> bool:
+        """Smart gate: skip cloud reranking on single-item or clear exact-identifier winners."""
+        if len(candidates) <= 1:
+            return False
+        trigger_mode = getattr(self, "_rerank_trigger_mode", "always")
+        if trigger_mode != "smart_gate":
+            return True
+
+        from team_memory.services.infra.intent_router import classify_rank_intent
+
+        intent = request.intent_type
+        if not intent or intent == "general":
+            intent = classify_rank_intent(request.query)
+
+        top1, top2 = candidates[0], candidates[1]
+        top1_exact = str(top1.data.get("exact_title_match") or "")
+        top2_exact = str(top2.data.get("exact_title_match") or "")
+        top1_ident = float(top1.data.get("identifier_match_score") or 0.0)
+        top2_ident = float(top2.data.get("identifier_match_score") or 0.0)
+        top1_score = float(top1.score or 0.0)
+        top2_score = float(top2.score or 0.0)
+        score_ratio = (top1_score / top2_score) if top2_score > 0.0 else 999.0
+        sim_gap = float(top1.similarity or 0.0) - float(top2.similarity or 0.0)
+        has_clear_lead = score_ratio >= 1.15 or sim_gap >= 0.05
+
+        if top1_exact == "exact" and (top2_exact != "exact" or has_clear_lead):
+            return False
+        if intent == "exact_identifier" and (
+            (top1_exact in ("exact", "contains") and has_clear_lead)
+            or (top1_ident >= 0.99 and top1_ident > top2_ident and score_ratio >= 1.10)
+            or score_ratio >= 1.25
+            or sim_gap >= 0.08
+        ):
+            return False
+        if (
+            intent not in ("multihop_arch", "recency_release")
+            and float(top1.similarity or 0.0) >= 0.88
+            and sim_gap >= 0.10
+        ):
+            return False
+        return True
 
     async def _apply_rerank(
         self,

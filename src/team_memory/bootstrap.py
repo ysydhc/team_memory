@@ -303,8 +303,9 @@ def bootstrap(
         db_url=db_url,
         reranker_provider=reranker_provider,
         rerank_enabled=rerank_enabled,
-        reranker_signature=rerank_cfg.cache_signature(),
+        reranker_signature=rerank_cfg.cache_signature(settings.llm),
         rerank_max_document_chars=rerank_cfg.max_document_chars,
+        rerank_trigger_mode=rerank_cfg.trigger_mode,
     )
 
     event_bus = EventBus()

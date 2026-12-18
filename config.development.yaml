@@ -194,13 +194,25 @@ search:
   query_expansion_timeout_seconds: 5
 
 # -----------------------------------------------------------------------------
-# reranker — 检索主路径服务端精排（adaptive filter 之后、截断之前）
+# reranker — 检索主路径服务端精排（adaptive filter 之前）
 # -----------------------------------------------------------------------------
-# provider: none（默认，关闭）| ollama_llm | cross_encoder | jina
+# provider: none（默认，关闭）| auto | decisions | ollama_llm | cross_encoder | jina
+#   - auto / ollama_llm 会根据配置的 model 自动识别是否为 `/v1/decisions` 决策模型或常规对话模型
+# trigger_mode: smart_gate（精确标识符/高分差直通 0ms 跳过）| always（每次召回均精排）
 # max_document_chars: 单条送入精排模型的文本上限（title+problem+solution 拼接）
 reranker:
   provider: none
+  trigger_mode: smart_gate
   max_document_chars: 8000
+  decisions:
+    model: null
+    base_url: null
+    api_key_env: "GATEWAY_API_KEY"
+    protocol: auto
+    top_k: 10
+    max_candidates: 20
+    timeout_seconds: 6.0
+    prior_blend_weight: 0.15
   ollama_llm:
     model: null
     base_url: null

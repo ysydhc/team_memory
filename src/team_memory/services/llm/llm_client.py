@@ -15,6 +15,7 @@ import httpx
 
 from team_memory.config.llm import resolve_default_llm_base_url, resolve_default_llm_model
 from team_memory.services.analysis.usage_ledger import estimate_tokens, record_usage_async
+from team_memory.services.llm.egress_guard import assert_egress_safe
 
 if TYPE_CHECKING:
     from team_memory.config import LLMConfig
@@ -67,6 +68,7 @@ class LLMClient:
             LLMError: On connection failure or HTTP error.
         """
         use_openai = self._provider != "ollama" or self._base_url.endswith(("/v1", "/openai"))
+        assert_egress_safe([system, user], caller=caller)
         start = time.monotonic()
         est_prompt = estimate_tokens([system, user])
         prompt_tokens = est_prompt

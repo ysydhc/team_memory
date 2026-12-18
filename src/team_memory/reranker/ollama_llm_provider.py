@@ -19,6 +19,7 @@ import re
 import httpx
 
 from team_memory.reranker.base import RerankerProvider, RerankResult
+from team_memory.services.llm.egress_guard import SecretEgressForbiddenError, assert_egress_safe
 
 logger = logging.getLogger("team_memory.reranker.ollama_llm")
 
@@ -88,6 +89,12 @@ class OllamaLLMRerankerProvider(RerankerProvider):
                 for local_idx, score in enumerate(scores):
                     global_idx = batch_indices[local_idx]
                     all_scores.append((global_idx, score))
+            except SecretEgressForbiddenError as e:
+                logger.warning(
+                    "Blocked outbound chat rerank call to protect credentials (%s); keeping original retrieval scores",
+                    e,
+                )
+                return []
             except Exception as e:
                 logger.warning(
                     "LLM reranking failed for batch %d-%d: %s",
@@ -132,6 +139,7 @@ class OllamaLLMRerankerProvider(RerankerProvider):
         documents_text = "\n\n".join(doc_lines)
 
         prompt = self._prompt_template.format(query=query, documents=documents_text)
+        assert_egress_safe(prompt, caller="ollama_llm_reranker")
 
         # Try OpenAI-compatible endpoint first, then Ollama native
         scores = await self._call_openai_compatible(prompt)

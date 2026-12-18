@@ -73,16 +73,91 @@ async def _validate_with_llm(
         return []
 
     from team_memory.config.llm import resolve_default_llm_base_url
+    from team_memory.services.llm.decisions_client import (
+        DecisionQuestion,
+        DecisionsClient,
+        is_decision_model,
+    )
+    from team_memory.services.llm.egress_guard import (
+        SecretEgressForbiddenError,
+        assert_egress_safe,
+    )
 
     base_url = (getattr(llm_config, "base_url", "") or resolve_default_llm_base_url()).rstrip("/")
     if not base_url.endswith("/v1"):
         base_url = f"{base_url}/v1"
     model = getattr(llm_config, "model", "") or os.environ.get("TM_LLM_MODEL", "gpt-4o-mini")
+    protocol = getattr(llm_config, "protocol", "auto")
     api_key_env = getattr(llm_config, "api_key_env", "GATEWAY_API_KEY")
     api_key = os.environ.get(api_key_env, "") or getattr(llm_config, "api_key", "") or "none"
     timeout = getattr(llm_config, "timeout", 30)
+    threshold = float(getattr(llm_config, "contradiction_threshold", 0.70))
 
-    # Build batch prompt — all pairs in one call
+    if is_decision_model(model, protocol=protocol):
+        pair_blocks: list[str] = []
+        questions: list[DecisionQuestion] = []
+        for i, pair in enumerate(pairs):
+            a = exp_data.get(pair.exp_a_id, {})
+            b = exp_data.get(pair.exp_b_id, {})
+            key = f"pair_{i}"
+            pair_blocks.append(
+                f"[{key}]\n"
+                f"A Title: {pair.exp_a_title}\n"
+                f"A Problem: {(a.get('description') or '')[:300]}\n"
+                f"A Solution: {(a.get('solution') or '')[:300]}\n"
+                f"B Title: {pair.exp_b_title}\n"
+                f"B Problem: {(b.get('description') or '')[:300]}\n"
+                f"B Solution: {(b.get('solution') or '')[:300]}\n"
+                f"Shared entities: {pair.shared_entities}"
+            )
+            questions.append(
+                DecisionQuestion(
+                    name=key,
+                    kind="boolean",
+                    instructions=(
+                        f"经验对 [{key}] 中的 A 与 B 是否针对同一方面给出了真正相互矛盾或新旧冲突的建议？"
+                    ),
+                    true_description="对同一技术方面给出相反结论，或一条是对另一条过时方案的纠正",
+                    false_description="讨论不同场景、不同模块，或互为补充而非冲突",
+                )
+            )
+        try:
+            dec_client = DecisionsClient(
+                base_url=base_url,
+                model=model,
+                api_key="" if api_key == "none" else api_key,
+                protocol=protocol,
+                timeout=float(timeout),
+            )
+            batch = await dec_client.decide(
+                "\n\n".join(pair_blocks),
+                questions,
+                caller="contradiction_detector",
+            )
+            confirmed: list[ContradictionPair] = []
+            for i, pair in enumerate(pairs):
+                ans = batch.answers.get(f"pair_{i}")
+                if ans is None:
+                    confirmed.append(pair)
+                elif ans.probability >= threshold:
+                    pair.llm_confirmed = True
+                    pair.reason = f"decisions_confirmed(p={ans.probability:.3f})"
+                    confirmed.append(pair)
+            logger.info(
+                "Decisions contradiction validation (model=%s): %d/%d confirmed",
+                model,
+                len(confirmed),
+                len(pairs),
+            )
+            return confirmed
+        except SecretEgressForbiddenError as exc:
+            logger.warning("Blocked contradiction egress due to secret pattern (%s) — keeping candidates", exc)
+            return pairs
+        except Exception as exc:
+            logger.warning("Decisions contradiction validation failed: %s — keeping all candidates", exc)
+            return pairs
+
+    # Build batch prompt — all pairs in one call (standard chat model path)
     user_msg = "Evaluate each pair:\n\n"
     for i, pair in enumerate(pairs):
         a = exp_data.get(pair.exp_a_id, {})
@@ -113,6 +188,7 @@ async def _validate_with_llm(
     }
 
     try:
+        assert_egress_safe([_CONTRADICTION_PROMPT, user_msg], caller="contradiction_detector")
         async with httpx.AsyncClient(timeout=float(timeout)) as client:
             resp = await client.post(
                 f"{base_url}/chat/completions",
