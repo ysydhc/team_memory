@@ -38,6 +38,15 @@ class TestFlaggedAsNoise:
             "1. 先做A;2. 再做B",
             "1、改配置 2、跑测试",
             "1) clean 2) rebuild",
+            "/compact",
+            "/more_work",
+            "为什么会加这个？",
+            "一句话告诉我跌了多少",
+            "做哪个需求的时候引入",
+            "其他的问题没有解决呢，现在看一下",
+            "剩下的问题呢？",
+            "全部执行",
+            "[genui] Your last reply has ```ui blocks the user sees as errors:",
         ],
     )
     def test_is_noise(self, prompt):
@@ -63,6 +72,9 @@ class TestNotFlagged:
             "可以,但我想先了解之前的失败原因和排查方法",
             # A single numbered item is an instruction, not multi-step noise
             "1. 请帮我分析召回质量下降的原因",
+            # Domain-specific short queries must never be swallowed by deictic short-circuit
+            "开屏曝光为什么跌了",
+            "激励视频倒计时怎么改",
         ],
     )
     def test_not_noise(self, prompt):
@@ -83,3 +95,10 @@ class TestEdgeCases:
         assert classify_noise_rule("[工作区锁定: /tmp/wt (feat)] 请修复") is NoiseReason.RULE
         assert classify_noise_rule("============================= test session starts ==========") is NoiseReason.RULE
         assert classify_noise_rule("fast-syntax-check failed on /Users/a/b.m\n" + "x" * 310) is NoiseReason.RULE
+
+    def test_interactive_hook_fast_timeout_budget(self):
+        from team_memory.hooks.core.daemon_http import _default_hook_timeout
+
+        assert _default_hook_timeout("before_prompt") <= 2.5
+        assert _default_hook_timeout("session_start") <= 2.5
+        assert _default_hook_timeout("after_response") >= 8.0

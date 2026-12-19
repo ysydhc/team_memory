@@ -19,6 +19,7 @@ import re
 import tempfile
 from pathlib import Path
 
+from team_memory.daemon.refinement.query_noise import classify_noise_rule
 from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_antigravity_ephemeral_message, print_empty
 from team_memory.hooks.core.stdin import parse_stdin_json
@@ -47,6 +48,8 @@ _NOISE_PREFIXES = (
     "comments on artifact uri:",
     "the following is the codex agent history",
     "the following is a summary of the conversation history",
+    "<context_summary>",
+    "[genui] your last reply has",
     "auth token:",
     "eyj0exaioijkv1qilcjalgc",
     "traceback (most recent call last):",
@@ -120,6 +123,9 @@ def is_noise_prompt(prompt: str) -> bool:
     )
     _question_markers = ("?", "？", "为什么", "怎么", "如何", "怎样", "请问")
     if cleaned.startswith(_shell_starts) and not any(q in cleaned for q in _question_markers):
+        return True
+
+    if classify_noise_rule(cleaned) is not None:
         return True
 
     return False

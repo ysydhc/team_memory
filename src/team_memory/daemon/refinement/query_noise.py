@@ -28,13 +28,27 @@ class NoiseReason(str, Enum):
 # Slash commands and confirmation words that never need retrieval.
 _COMMAND_PREFIXES = (
     "/memory_archive",
+    "/memory-archive",
+    "/memory_experience",
+    "/memory-experience",
     "/memory_save",
     "/memory_feedback",
+    "/more_work",
+    "/more-work",
     "/brainstorming",
     "/review",
     "/init",
     "/help",
     "/clear",
+    "/compact",
+    "/goal",
+    "/plan",
+    "/boost",
+    "/learn",
+    "/swarm",
+    "/schedule",
+    "/grill-me",
+    "/teamwork",
     "/loop",
     "/simplify",
     "/security-review",
@@ -68,6 +82,8 @@ _SYSTEM_PROMPT_PREFIXES = (
     "ios clang syntax check failed",
     "traceback (most recent call last):",
     "diff --git ",
+    "<context_summary>",
+    "[genui] your last reply has",
 )
 
 _PYTEST_HEADER_RE = re.compile(r"^={3,}\s*test session starts\b", re.IGNORECASE)
@@ -120,6 +136,28 @@ _SECOND_STEP = re.compile(r"[;；]\s*\d\s*[.、)）]|\b2\s*[.、)）]\s*\S")
 # survive, matching the historical stats predicate (char_length < 12).
 _SHORT_QUERY_MAX = 12
 
+# Guard words that indicate historical recall intent or concrete domain entities;
+# if any of these appear (or any ASCII identifier >=2 chars), never treat as pure deictic noise.
+_RECALL_OR_DOMAIN_GUARD_RE = re.compile(
+    r"(?:[A-Za-z]{2,}"
+    r"|之前|上次|以前|历史|经验|排查|原因|根因|架构|设计"
+    r"|广告|开屏|激励|插屏|信息流|横幅|归因|曝光|点击|转化|填充|竞价|预算|漏斗|埋点"
+    r"|崩溃|闪退|卡顿|内存|协议|实验|词表|云控|沙盒|模拟器|真机|证书|签名|混淆"
+    r"|构建|编译|流水线|卡片|排期|周报|权限|缓存|超时|重试|队列|状态机"
+    r"|数据库|索引|向量|召回|归档|钩子|技能|工作树|分支)"
+)
+
+# High-confidence context-only deictic follow-ups / directives (<= 32 chars, zero domain/ASCII entities).
+_DEICTIC_FOLLOWUP_RE = re.compile(
+    r"^(?:"
+    r"(?:为什么会?|怎么会?)(?:加|写|有|改|删|多|少|留)了?(?:这个|那个|这些|这一行|这段|这块)"
+    r"|(?:一句话|简单|直接)?(?:告诉我|说一下|讲讲)?(?:跌了|涨了|少了|多了|慢了|快了|差了|省了)多少"
+    r"|(?:这是|是)?(?:做|在)?哪个需求(?:的时候|里)?引入的?"
+    r"|(?:其他|剩下|其余)的?问题.*(?:没解决|没改|还没|呢|看一下|看看)"
+    r"|(?:全部执行|都执行|按第?[一二三123]个方案来?|选方案[一二三123]|现在看一下|帮我看一下)"
+    r")[?？!！。.\s]*$"
+)
+
 
 def classify_noise_rule(prompt: str) -> NoiseReason | None:
     """Return NoiseReason.RULE if the prompt is high-confidence noise, else None.
@@ -162,6 +200,14 @@ def classify_noise_rule(prompt: str) -> NoiseReason | None:
 
     # 4. Short confirmations / fillers.
     if len(stripped) <= _SHORT_QUERY_MAX and _TRIVIAL_PATTERNS.match(stripped):
+        return NoiseReason.RULE
+
+    # 4b. Context-dependent deictic short follow-ups with zero domain/technical entities.
+    if (
+        len(stripped) <= 32
+        and not _RECALL_OR_DOMAIN_GUARD_RE.search(stripped)
+        and _DEICTIC_FOLLOWUP_RE.match(stripped)
+    ):
         return NoiseReason.RULE
 
     # 5. Long raw prompts / CLI build-test logs (>300 chars with log/prompt markers, or >500 chars).

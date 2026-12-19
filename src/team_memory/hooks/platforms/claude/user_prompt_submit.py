@@ -12,25 +12,36 @@ Output:
 """
 
 import json
+import os
 import sys
 
 from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_claude_context, print_empty
 
+_TRACE_ENABLED = os.environ.get("TM_HOOK_TRACE") == "1"
+
+
+def _trace(msg: str) -> None:
+    if not _TRACE_ENABLED:
+        return
+    try:
+        with open("/tmp/tm-hook-trace.log", "a", encoding="utf-8") as f:
+            f.write(msg)
+    except OSError:
+        pass
+
 
 def main() -> None:
-    with open("/tmp/tm-hook-trace.log", "a") as f:
-        f.write(f"[{__file__.split('/')[-1]}] started at {__import__('datetime').datetime.now().isoformat()}\n")
+    if _TRACE_ENABLED:
+        _trace(f"[{__file__.split('/')[-1]}] started at {__import__('datetime').datetime.now().isoformat()}\n")
 
     raw_stdin = sys.stdin.read()
-    with open("/tmp/tm-hook-trace.log", "a") as f:
-        f.write(f"  stdin_preview={raw_stdin[:200]!r}\n")
+    _trace(f"  stdin_preview={raw_stdin[:200]!r}\n")
 
     try:
         input_data = json.loads(raw_stdin)
     except Exception as e:
-        with open("/tmp/tm-hook-trace.log", "a") as f:
-            f.write(f"  JSON_PARSE_ERROR: {e}\n")
+        _trace(f"  JSON_PARSE_ERROR: {e}\n")
         print_empty()
         return
 
@@ -38,8 +49,7 @@ def main() -> None:
     session_id = input_data.get("session_id", "")
     workspace = input_data.get("cwd", "") or input_data.get("workspace", "") or input_data.get("workingDirectory", "")
 
-    with open("/tmp/tm-hook-trace.log", "a") as f:
-        f.write(f"  prompt={prompt[:50]!r} workspace={workspace!r}\n")
+    _trace(f"  prompt={prompt[:50]!r} workspace={workspace!r}\n")
 
     payload = {
         "prompt": prompt,
@@ -52,8 +62,7 @@ def main() -> None:
         result = resp.json()
         results = result.get("results", [])
         l1_context = result.get("l1_context") or result.get("context") or ""
-        with open("/tmp/tm-hook-trace.log", "a") as f:
-            f.write(f"  daemon_resp_results={len(results)}\n")
+        _trace(f"  daemon_resp_results={len(results)}\n")
         if l1_context:
             print_claude_context(l1_context)
         elif results:
@@ -80,8 +89,7 @@ def main() -> None:
         else:
             print_empty()
     except Exception as e:
-        with open("/tmp/tm-hook-trace.log", "a") as f:
-            f.write(f"  DAEMON_ERROR: {type(e).__name__}: {e}\n")
+        _trace(f"  DAEMON_ERROR: {type(e).__name__}: {e}\n")
         print_empty()
 
 
