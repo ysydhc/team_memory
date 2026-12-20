@@ -3,6 +3,7 @@ web-ui/node_modules/
 web-ui/.vite/
 adapters/paseo/node_modules
 adapters/paseo/node_modules/
+adapters/tm-mcp-stdio/target/
 
 # Python
 __pycache__/

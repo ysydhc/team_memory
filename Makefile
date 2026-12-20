@@ -31,7 +31,7 @@ ALEMBIC ?= $(shell \
 	else echo alembic; fi)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev mode-native mode-docker mode-status web mcp mcp-verify test test-acceptance lint lint-fix lint-js harness-check doc-harness-config-check verify verify-web verify-entities backup backup-verify backup-install backup-uninstall health clean migrate migrate-fts hooks-install sync-agent-artifacts daemon-start daemon-stop daemon-run daemon-reload daemon-install daemon-uninstall verify-pipeline diagnose-pipeline e2e-verify logs watchdog-start watchdog-install test-regression watchdog-stop watchdog-status stats entity-backfill entity-dedup embedding-backfill detect-contradictions search-eval eval golden-set ops-digest solution-backfill faithfulness-eval calibrate-judge test-llm janitor-run
+.PHONY: help setup dev mode-native mode-docker mode-status web mcp mcp-proxy-install mcp-verify test test-acceptance lint lint-fix lint-js harness-check doc-harness-config-check verify verify-web verify-entities backup backup-verify backup-install backup-uninstall health clean migrate migrate-fts hooks-install sync-agent-artifacts daemon-start daemon-stop daemon-run daemon-reload daemon-install daemon-uninstall verify-pipeline diagnose-pipeline e2e-verify logs watchdog-start watchdog-install test-regression watchdog-stop watchdog-status stats entity-backfill entity-dedup embedding-backfill detect-contradictions search-eval eval golden-set ops-digest solution-backfill faithfulness-eval calibrate-judge test-llm janitor-run
 
 sync-agent-artifacts: ## 由 agents/shared + agents/manifest.yaml 生成 .claude/.cursor 下 agents、prompts、skills
 	python scripts/sync_agent_artifacts.py
@@ -125,6 +125,12 @@ web-restart:    ## 后台非阻塞重启 Web 管理界面（供 watchdog 自动�
 
 mcp:            ## 启动 MCP（需仓库根 .env；经 scripts/run_mcp_with_dotenv.sh）
 	bash scripts/run_mcp_with_dotenv.sh
+
+mcp-proxy-install: ## 编译并安装 Rust 版极薄 MCP 转发器 (~445KB) 至 ~/.local/bin/tm-mcp-stdio
+	cargo build --release --manifest-path adapters/tm-mcp-stdio/Cargo.toml
+	@mkdir -p "$(HOME)/.local/bin"
+	install -m 0755 adapters/tm-mcp-stdio/target/release/tm-mcp-stdio "$(HOME)/.local/bin/tm-mcp-stdio"
+	@echo "  ✔ Installed ~/.local/bin/tm-mcp-stdio ($$(du -h "$(HOME)/.local/bin/tm-mcp-stdio" | cut -f1 | tr -d ' '))"
 
 mcp-verify:     ## 校验 MCP 工具注册（6 个 memory_* 名称与数量）
 	$(PYTEST) tests/test_server.py::TestLiteToolRegistration::test_exactly_six_tools tests/test_server.py::TestLiteToolRegistration::test_tool_names -q
