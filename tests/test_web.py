@@ -26,13 +26,21 @@ from team_memory.web.app import app
 
 
 @pytest.fixture(autouse=True)
-def setup_app():
+def setup_app(tmp_path, monkeypatch):
     """Set up app globals with mock service and real auth for each test.
 
     Patches bootstrap/start_background_tasks/stop_background_tasks so that
     when TestClient runs the app lifespan, routes get registered without
     requiring a real DB or embedding service.
     """
+    if not (web_module.DIST_DIR / "index.html").is_file():
+        stub_dist = tmp_path / "dist"
+        stub_dist.mkdir(parents=True, exist_ok=True)
+        (stub_dist / "index.html").write_text(
+            "<!DOCTYPE html><html><head><title>TeamMemory</title></head><body>TeamMemory</body></html>",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(web_module, "DIST_DIR", stub_dist)
     auth = ApiKeyAuth()
     auth.register_key("test-key-123", "test_admin", "admin")
     auth.register_key("member-key", "test_member", "member")

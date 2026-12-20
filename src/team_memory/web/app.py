@@ -489,16 +489,33 @@ from team_memory.web.rate_limiter import (  # noqa: E402
 _rate_limiter: SlidingWindowRateLimiter | None = None
 
 
+class _RateLimitStoreCompat:
+    """Backward-compatible facade for tests calling ``_rate_limit_store.clear()``."""
+
+    def clear(self) -> None:
+        global _rate_limiter
+        if _rate_limiter is not None:
+            _rate_limiter.reset_memory()
+        _rate_limiter = None
+
+
+_rate_limit_store = _RateLimitStoreCompat()
+
+
 def _get_rate_limiter() -> SlidingWindowRateLimiter:
     """Lazily initialize the shared Redis-backed sliding-window rate limiter."""
     global _rate_limiter
     if _rate_limiter is None:
-        redis_url = (
-            os.environ.get("TEAM_MEMORY_REDIS_URL")
-            or os.environ.get("TEAM_MEMORY_CACHE__REDIS_URL")
-            or getattr(getattr(_settings, "cache", None), "redis_url", None)
-            or "redis://localhost:6379/0"
-        )
+        env_url = os.environ.get("TEAM_MEMORY_REDIS_URL") or os.environ.get("TEAM_MEMORY_CACHE__REDIS_URL")
+        cache_cfg = getattr(_settings, "cache", None)
+        cache_backend = getattr(cache_cfg, "backend", None)
+        cfg_url = getattr(cache_cfg, "redis_url", None)
+        if env_url:
+            redis_url: str | None = env_url
+        elif isinstance(cache_backend, str) and cache_backend == "redis":
+            redis_url = cfg_url.strip() if isinstance(cfg_url, str) and cfg_url.strip() else "redis://localhost:6379/0"
+        else:
+            redis_url = None
         _rate_limiter = SlidingWindowRateLimiter(redis_url=redis_url)
     return _rate_limiter
 

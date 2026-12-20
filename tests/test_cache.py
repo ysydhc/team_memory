@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+
 from team_memory.services.search.cache import MemoryCacheBackend, RedisCacheBackend, SearchCache, create_cache_backend
 from team_memory.services.search.search_pipeline import SearchPipelineResult, coerce_cached_search_pipeline_result
 

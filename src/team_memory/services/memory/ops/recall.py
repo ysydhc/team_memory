@@ -646,7 +646,7 @@ async def _maybe_write_search_log(
 
     if query:
         try:
-            from team_memory.daemon.refinement.query_noise import classify_noise_rule
+            from team_memory.utils.query_noise import classify_noise_rule
 
             verdict = classify_noise_rule(query)
             if verdict is not None:

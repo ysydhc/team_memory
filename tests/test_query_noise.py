@@ -102,3 +102,20 @@ class TestEdgeCases:
         assert _default_hook_timeout("before_prompt") <= 2.5
         assert _default_hook_timeout("session_start") <= 2.5
         assert _default_hook_timeout("after_response") >= 8.0
+
+    def test_shared_utils_reexport_and_layer_boundary(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        from team_memory.utils.query_noise import classify_noise_rule as utils_classify
+
+        assert utils_classify is classify_noise_rule
+        repo_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.run(
+            [sys.executable, str(repo_root / "scripts" / "harness_import_check.py"), "--root", str(repo_root)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr

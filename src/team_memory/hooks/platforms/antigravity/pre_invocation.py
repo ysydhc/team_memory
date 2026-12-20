@@ -19,7 +19,6 @@ import re
 import tempfile
 from pathlib import Path
 
-from team_memory.daemon.refinement.query_noise import classify_noise_rule
 from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_antigravity_ephemeral_message, print_empty
 from team_memory.hooks.core.stdin import parse_stdin_json
@@ -31,6 +30,7 @@ from team_memory.hooks.platforms.antigravity import (
     extract_antigravity_prompt,
     extract_antigravity_workspaces,
 )
+from team_memory.utils.query_noise import classify_noise_rule
 
 _CONFIRMATION_WORDS = frozenset({
     "好", "好的", "好的继续", "继续", "继续吧", "继续下一个", "下一个", "接着来",
