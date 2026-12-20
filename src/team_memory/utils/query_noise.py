@@ -61,8 +61,17 @@ _TRIVIAL_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
+# Automated background observer / bridge prompts that must neither recall nor pollute drafts.
+_AUTOMATED_OBSERVER_PREFIXES = (
+    "你是 agent observatory 的执行轨迹分析员",
+    "you are an agent observatory trajectory analyst",
+    "【paseo-hub-v1 |",
+    "[paseo-hub-v1 |",
+)
+
 # System-level retrieval queries (agent framework, not user intent).
 _SYSTEM_PROMPT_PREFIXES = (
+    *_AUTOMATED_OBSERVER_PREFIXES,
     "review the conversation above and consider",
     "review the conversation above and update",
     "review the conversation and consider",
@@ -105,6 +114,17 @@ _TECH_SIGNAL_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+
+def is_automated_observer_prompt(text: str | None) -> bool:
+    """Return True if *text* starts with a known background observer / hub system prompt."""
+    cleaned = str(text or "")
+    for tag in ("<USER_REQUEST>", "</USER_REQUEST>", "<user_request>", "</user_request>"):
+        cleaned = cleaned.replace(tag, "")
+    cleaned = cleaned.lstrip("#*`> \t\r\n").lower()
+    if not cleaned:
+        return False
+    return any(cleaned.startswith(p) for p in _AUTOMATED_OBSERVER_PREFIXES)
 
 
 def has_technical_retrieval_signal(prompt: str) -> bool:

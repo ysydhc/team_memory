@@ -17,6 +17,7 @@ Output:
 from team_memory.hooks.core.daemon_http import post_hook_fire_and_forget
 from team_memory.hooks.core.output import print_empty
 from team_memory.hooks.core.stdin import parse_stdin_json
+from team_memory.utils.query_noise import is_automated_observer_prompt
 
 
 def _debug_log(msg: str) -> None:
@@ -39,6 +40,15 @@ def main() -> None:
     session_id = input_data.get("session_id", "")
     workspace = input_data.get("cwd", "") or input_data.get("workspace", "") or input_data.get("workingDirectory", "")
     response_text = input_data.get("last_assistant_message", "")
+
+    transcript = input_data.get("transcript", [])
+    if isinstance(transcript, list):
+        for msg in transcript:
+            if isinstance(msg, dict) and msg.get("role") == "user":
+                if is_automated_observer_prompt(str(msg.get("content") or "")):
+                    print_empty()
+                    return
+                break
 
     if not response_text:
         transcript = input_data.get("transcript", [])

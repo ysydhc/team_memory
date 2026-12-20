@@ -47,6 +47,8 @@ class TestFlaggedAsNoise:
             "剩下的问题呢？",
             "全部执行",
             "[genui] Your last reply has ```ui blocks the user sees as errors:",
+            "你是 Agent Observatory 的执行轨迹分析员，请分析以下增量对话窗口：",
+            "【PASEO-HUB-v1 | 5f92133a | 仅覆盖下文所有通知与退出路径】",
         ],
     )
     def test_is_noise(self, prompt):
@@ -75,6 +77,8 @@ class TestNotFlagged:
             # Domain-specific short queries must never be swallowed by deictic short-circuit
             "开屏曝光为什么跌了",
             "激励视频倒计时怎么改",
+            # Discussing Agent Observatory as a user topic must NOT be treated as automated observer noise
+            "帮我在 team_doc 屏蔽「Agent Observatory」系统提示词并清理脏草稿",
         ],
     )
     def test_not_noise(self, prompt):
@@ -119,3 +123,13 @@ class TestEdgeCases:
             check=False,
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
+
+    def test_automated_observer_blocked_across_read_and_draft_save(self):
+        from team_memory.services.memory.ops.save import _validate_draft_payload
+        from team_memory.utils.query_noise import is_automated_observer_prompt
+
+        assert is_automated_observer_prompt("你是 Agent Observatory 的执行轨迹分析员\n请输出 JSON") is True
+        assert is_automated_observer_prompt("<USER_REQUEST>\n你是 Agent Observatory 的执行轨迹分析员\n</USER_REQUEST>") is True
+        assert is_automated_observer_prompt("帮我在 team_doc 屏蔽「Agent Observatory」系统提示词") is False
+        err = _validate_draft_payload("你是 Agent Observatory 的执行轨迹分析员", '{"summary": "window ok"}')
+        assert err is not None and "automated observer" in err

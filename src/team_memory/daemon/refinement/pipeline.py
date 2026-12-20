@@ -522,6 +522,17 @@ async def process_before_prompt(
         if sticky_project and sticky_project != project and hasattr(buf, "update_session_project"):
             await buf.update_session_project(session_id, project)
 
+    # Hard block automated background observer / bridge subagents BEFORE buffering
+    from team_memory.utils.query_noise import is_automated_observer_prompt
+
+    if is_automated_observer_prompt(prompt):
+        return {
+            "results": [],
+            "project": project or "",
+            "is_noise": True,
+            "noise_reason": "rule",
+        }
+
     # Store user message in conversation buffer (always, not just on trigger keywords)
     if buf and prompt.strip():
         await buf.add_message(session_id, "user", prompt, project=project or "default")
@@ -851,6 +862,23 @@ async def process_after_response(
     if not response_text.strip():
         logger.debug("Empty response_text, skipping draft pipeline for session=%s", session_id)
         return {"action": "ok", "convergence": False, "draft_id": "", "project": resolved_project_out}
+
+    from team_memory.utils.query_noise import is_automated_observer_prompt
+
+    if is_automated_observer_prompt(prompt_hint) or is_automated_observer_prompt(response_text):
+        return {"action": "ignored_observer", "convergence": False, "draft_id": "", "project": resolved_project_out}
+    if buf is not None and session_id != "unknown" and hasattr(buf, "get_user_messages"):
+        try:
+            existing_users = await buf.get_user_messages(session_id)
+            if isinstance(existing_users, list) and any(is_automated_observer_prompt(str(m)) for m in existing_users):
+                return {
+                    "action": "ignored_observer",
+                    "convergence": False,
+                    "draft_id": "",
+                    "project": resolved_project_out,
+                }
+        except Exception:
+            pass
 
     # Store user_prompt if provided in payload (e.g. Antigravity stop hook)
     if isinstance(user_prompt, str) and user_prompt.strip():

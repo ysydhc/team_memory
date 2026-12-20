@@ -17,6 +17,7 @@ import sys
 
 from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_claude_context, print_empty
+from team_memory.utils.query_noise import is_automated_observer_prompt
 
 _TRACE_ENABLED = os.environ.get("TM_HOOK_TRACE") == "1"
 
@@ -46,6 +47,11 @@ def main() -> None:
         return
 
     prompt = input_data.get("prompt", "")
+    if is_automated_observer_prompt(prompt):
+        _trace("  skipped automated observer prompt\n")
+        print_empty()
+        return
+
     session_id = input_data.get("session_id", "")
     workspace = input_data.get("cwd", "") or input_data.get("workspace", "") or input_data.get("workingDirectory", "")
 

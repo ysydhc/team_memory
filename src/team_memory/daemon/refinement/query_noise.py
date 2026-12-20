@@ -23,12 +23,14 @@ from team_memory.utils.query_noise import (
     NoiseReason,
     classify_noise_rule,
     has_technical_retrieval_signal,
+    is_automated_observer_prompt,
 )
 
 __all__ = [
     "NoiseReason",
     "classify_noise_rule",
     "has_technical_retrieval_signal",
+    "is_automated_observer_prompt",
     "_BARE_PROJECT_OR_TICKET_RE",
     "_COMMAND_PREFIXES",
     "_DEICTIC_FOLLOWUP_RE",

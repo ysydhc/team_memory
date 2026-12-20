@@ -481,10 +481,14 @@ def _validate_draft_payload(title: str, body: str, *, require_body: bool = True)
     """Return validation error message if draft title/body is empty or placeholder."""
     import re as _re
 
+    from team_memory.utils.query_noise import is_automated_observer_prompt
+
     t = str(title or "").strip()
     b = str(body or "").strip()
     if not t or _re.match(_DRAFT_PLACEHOLDER_RE_PATTERN, t):
         return f"empty or placeholder title: {t!r}"
+    if is_automated_observer_prompt(t) or is_automated_observer_prompt(b):
+        return f"automated observer/system prompt draft: {t[:60]!r}"
     if require_body and not b:
         return "empty content"
     return None
