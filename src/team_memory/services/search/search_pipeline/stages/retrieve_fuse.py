@@ -29,7 +29,7 @@ class SearchRetrieveFuseMixin:
         retrieval_query: str | None = None,
         effective_min_similarity: float | None = None,
         graph_weighted_hits: list[tuple[str, float]] | None = None,
-        stage_counts: dict[str, int] | None = None,
+        stage_counts: dict[str, Any] | None = None,
         prefetched_fts: list[SearchResultItem] | None = None,
     ) -> list[SearchResultItem]:
         """Execute retrieval and RRF fusion."""

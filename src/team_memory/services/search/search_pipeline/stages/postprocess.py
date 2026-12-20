@@ -38,8 +38,8 @@ class SearchPostprocessMixin:
         degraded_reason: str | None,
         low_confidence: bool,
         start: float,
-        stage_metrics: dict[str, int],
-        stage_counts: dict[str, int],
+        stage_metrics: dict[str, Any],
+        stage_counts: dict[str, Any],
     ) -> SearchPipelineResult:
         """Assemble final SearchPipelineResult, enrich with archives, and store in cache."""
         # Stage 6.5: Grouping logic (US5)

@@ -91,8 +91,8 @@ class SearchPipeline(
     ) -> SearchPipelineResult:
         """Execute the full search pipeline."""
         start = time.monotonic()
-        stage_metrics: dict[str, int] = {}
-        stage_counts: dict[str, int] = {}
+        stage_metrics: dict[str, Any] = {}
+        stage_counts: dict[str, Any] = {}
         exp_repo_cls = _pkg_attr("ExperienceRepository", _DefaultExperienceRepository)
         llm_expand_fn = _pkg_attr("_llm_expand_query", _default_llm_expand_query)
         repo = exp_repo_cls(session)
@@ -114,10 +114,16 @@ class SearchPipeline(
                 reranker_signature=cache_sig,
             )
             if cached is not None:
-                hit = coerce_cached_search_pipeline_result(cached)
-                hit.cached = True
-                hit.duration_ms = int((time.monotonic() - start) * 1000)
-                return hit
+                try:
+                    hit = coerce_cached_search_pipeline_result(cached)
+                    hit.cached = True
+                    hit.duration_ms = int((time.monotonic() - start) * 1000)
+                    return hit
+                except Exception as exc:
+                    logger.warning(
+                        "Ignoring malformed SearchCache entry (%s); falling back to live search",
+                        exc,
+                    )
         stage_metrics["cache_check_ms"] = int((time.monotonic() - stage_begin) * 1000)
 
         # Query expansion: tag synonyms (simple key<->value); LLM expansion defaults to fallback-only

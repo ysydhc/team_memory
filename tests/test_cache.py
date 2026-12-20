@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-
 from team_memory.services.search.cache import MemoryCacheBackend, RedisCacheBackend, SearchCache, create_cache_backend
 from team_memory.services.search.search_pipeline import SearchPipelineResult, coerce_cached_search_pipeline_result
 
@@ -162,6 +161,147 @@ class TestRedisSearchPipelineResultSerialization:
         await backend.put("mem-key", obj)
         out = await backend.get("mem-key")
         assert out is obj
+
+    @pytest.mark.asyncio
+    async def test_redis_roundtrip_preserves_string_rank_intent_and_mixed_stage_values(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Regression for :9111 HTTP 500 on Redis cache hit when stage_counts['rank_intent'] == 'semantic_qa'."""
+        store: dict[str, str] = {}
+        fake_client = AsyncMock()
+        fake_client.setex = AsyncMock(side_effect=lambda k, _ttl, v: store.__setitem__(k, v))
+        fake_client.get = AsyncMock(side_effect=lambda k: store.get(k))
+        monkeypatch.setattr(RedisCacheBackend, "_get_client", AsyncMock(return_value=fake_client))
+
+        backend = RedisCacheBackend(redis_url="redis://mock:6379/0", ttl_seconds=300, prefix="tst:")
+        original = SearchPipelineResult(
+            results=[{"id": str(uuid4()), "title": "TM_REMOTE_MODE"}],
+            total_candidates=4,
+            search_type="hybrid",
+            reranked=True,
+            cached=False,
+            duration_ms=42,
+            stage_metrics={"embedding_ms": 12, "rerank_ms": "7", "ratio": 1.25},
+            stage_counts={
+                "vec_count": 3,
+                "fts_count": 2,
+                "rank_intent": "semantic_qa",
+                "fused_count": "4",
+                "rerank_smart_gate_skipped": False,
+            },
+        )
+
+        await backend.put("semantic-qa-hit", asdict(original))
+        loaded = await backend.get("semantic-qa-hit")
+        assert isinstance(loaded, dict)
+
+        restored = coerce_cached_search_pipeline_result(loaded)
+        assert restored.stage_counts["rank_intent"] == "semantic_qa"
+        assert restored.stage_counts["vec_count"] == 3
+        assert restored.stage_counts["fused_count"] == 4
+        assert restored.stage_counts["rerank_smart_gate_skipped"] is False
+        assert restored.stage_metrics == {"embedding_ms": 12, "rerank_ms": 7, "ratio": 1.25}
+
+    def test_coerce_memory_cache_hit_isolates_downstream_mutations(self) -> None:
+        """Coercing an in-memory SearchPipelineResult clones containers so per-request mutations don't leak."""
+        cached_obj = SearchPipelineResult(
+            results=[{"id": "exp-1", "title": "Original"}],
+            cached=False,
+            duration_ms=85,
+            stage_metrics={"total_ms": 85},
+            stage_counts={"rank_intent": "exact_identifier", "vec_count": 1},
+        )
+
+        hit = coerce_cached_search_pipeline_result(cached_obj)
+        hit.cached = True
+        hit.duration_ms = 1
+        hit.results[0]["title"] = "Mutated by progressive disclosure"
+        hit.stage_counts["rank_intent"] = "semantic_qa"
+
+        assert cached_obj.cached is False
+        assert cached_obj.duration_ms == 85
+        assert cached_obj.results[0]["title"] == "Original"
+        assert cached_obj.stage_counts["rank_intent"] == "exact_identifier"
+
+    @pytest.mark.asyncio
+    async def test_pipeline_corrupted_cache_entry_falls_back_without_500(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """If SearchCache returns an uncoercible legacy payload, SearchPipeline degrades to live search."""
+        import team_memory.services.search.search_pipeline as sp_pkg
+        from team_memory.config import CacheConfig, RetrievalConfig, SearchConfig
+        from team_memory.services.search.search_pipeline import SearchPipeline, SearchRequest
+
+        emb = AsyncMock()
+        emb.encode_single = AsyncMock(return_value=[0.1, 0.2, 0.3])
+        pipeline = SearchPipeline(
+            embedding_provider=emb,
+            search_config=SearchConfig(mode="fts", enable_graph=False),
+            retrieval_config=RetrievalConfig(),
+            cache_config=CacheConfig(enabled=True),
+        )
+        pipeline._cache.get = AsyncMock(return_value=["unexpected-corrupt-list"])
+        pipeline._cache.put = AsyncMock()
+
+        fake_repo = AsyncMock()
+        fake_repo.search_by_fts = AsyncMock(
+            return_value=[{"id": str(uuid4()), "title": "Fallback OK", "fts_rank": 0.8}]
+        )
+        fake_arch_repo = AsyncMock()
+        fake_arch_repo.get_archive_ids_for_experiences = AsyncMock(return_value={})
+        monkeypatch.setattr(sp_pkg, "ExperienceRepository", lambda _s: fake_repo)
+        monkeypatch.setattr(sp_pkg, "ArchiveRepository", lambda _s: fake_arch_repo)
+
+        res = await pipeline.search(AsyncMock(), SearchRequest(query="corrupt cache test", max_results=3))
+        assert res.cached is False
+        assert len(res.results) == 1
+        assert res.results[0]["title"] == "Fallback OK"
+
+    @pytest.mark.asyncio
+    async def test_pipeline_second_call_redis_cache_hit_with_semantic_qa(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """2-call regression: Call 1 stores rank_intent='semantic_qa' in Redis, Call 2 hits cleanly."""
+        import team_memory.services.search.search_pipeline as sp_pkg
+        from team_memory.config import CacheConfig, RetrievalConfig, SearchConfig
+        from team_memory.services.search.search_pipeline import SearchPipeline, SearchRequest
+
+        store: dict[str, str] = {}
+        fake_redis = AsyncMock()
+        fake_redis.setex = AsyncMock(side_effect=lambda k, _ttl, v: store.__setitem__(k, v))
+        fake_redis.get = AsyncMock(side_effect=lambda k: store.get(k))
+        monkeypatch.setattr(RedisCacheBackend, "_get_client", AsyncMock(return_value=fake_redis))
+
+        emb = AsyncMock()
+        emb.encode_single = AsyncMock(return_value=[0.2, 0.3, 0.4])
+        pipeline = SearchPipeline(
+            embedding_provider=emb,
+            search_config=SearchConfig(mode="hybrid", enable_graph=False, enable_topic=False),
+            retrieval_config=RetrievalConfig(),
+            cache_config=CacheConfig(enabled=True, backend="redis", redis_url="redis://mock:6379/0"),
+        )
+
+        exp_id = str(uuid4())
+        fake_repo = AsyncMock()
+        fake_repo.search_by_vector = AsyncMock(
+            return_value=[{"id": exp_id, "title": "TM_REMOTE_MODE guide", "similarity": 0.91}]
+        )
+        fake_repo.search_by_fts = AsyncMock(return_value=[])
+        fake_arch_repo = AsyncMock()
+        fake_arch_repo.get_archive_ids_for_experiences = AsyncMock(return_value={})
+        monkeypatch.setattr(sp_pkg, "ExperienceRepository", lambda _s: fake_repo)
+        monkeypatch.setattr(sp_pkg, "ArchiveRepository", lambda _s: fake_arch_repo)
+
+        req = SearchRequest(query="终端怎么解决粘贴无响应", max_results=2, intent_type="semantic_qa")
+        first = await pipeline.search(AsyncMock(), req)
+        assert first.cached is False
+        assert first.stage_counts.get("rank_intent") == "semantic_qa"
+
+        second = await pipeline.search(AsyncMock(), req)
+        assert second.cached is True
+        assert second.stage_counts.get("rank_intent") == "semantic_qa"
+        assert second.results[0]["id"] == exp_id
+        assert fake_repo.search_by_vector.call_count == 1
 
 
 class TestSearchCache:

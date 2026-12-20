@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping
 
 _SEARCH_DEBUG = os.environ.get("TEAM_MEMORY_SEARCH_DEBUG", "").lower() in ("1", "true", "yes")
@@ -115,17 +116,63 @@ class SearchPipelineResult:
     reranked: bool = False
     cached: bool = False
     duration_ms: int = 0
-    stage_metrics: dict[str, int] = field(default_factory=dict)
-    stage_counts: dict[str, int] = field(default_factory=dict)
+    stage_metrics: dict[str, Any] = field(default_factory=dict)
+    stage_counts: dict[str, Any] = field(default_factory=dict)
     degraded: bool = False
     degraded_reason: str | None = None
     low_confidence: bool = False
 
 
+def _safe_int(value: Any, default: int = 0) -> int:
+    """Coerce numeric cache fields safely without raising on unexpected legacy values."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) else default
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return default
+    return default
+
+
+def _coerce_stage_value(value: Any) -> int | float | str | bool:
+    """Preserve string/float telemetry labels (e.g. rank_intent='semantic_qa') while normalizing ints."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return 0
+        return int(value) if value.is_integer() else value
+    if isinstance(value, str):
+        stripped = value.strip()
+        try:
+            return int(stripped)
+        except ValueError:
+            try:
+                fval = float(stripped)
+                if math.isfinite(fval):
+                    return int(fval) if fval.is_integer() else fval
+            except ValueError:
+                pass
+            return value
+    return str(value)
+
+
 def coerce_cached_search_pipeline_result(raw: SearchPipelineResult | Mapping[str, Any]) -> SearchPipelineResult:
     """Normalize cache hits: memory backend returns a dataclass; Redis returns a dict (JSON)."""
     if isinstance(raw, SearchPipelineResult):
-        return raw
+        return replace(
+            raw,
+            results=[dict(r) if isinstance(r, dict) else r for r in raw.results],
+            stage_metrics=dict(raw.stage_metrics),
+            stage_counts=dict(raw.stage_counts),
+        )
     if not isinstance(raw, Mapping):
         raise TypeError(f"Unexpected cached search payload type: {type(raw)}")
     results = raw.get("results") or []
@@ -134,18 +181,18 @@ def coerce_cached_search_pipeline_result(raw: SearchPipelineResult | Mapping[str
     sm = raw.get("stage_metrics") or {}
     if not isinstance(sm, dict):
         sm = {}
-    stage_metrics = {str(k): int(v) for k, v in sm.items()}
+    stage_metrics = {str(k): _coerce_stage_value(v) for k, v in sm.items() if v is not None}
     sc = raw.get("stage_counts") or {}
     if not isinstance(sc, dict):
         sc = {}
-    stage_counts = {str(k): int(v) for k, v in sc.items()}
+    stage_counts = {str(k): _coerce_stage_value(v) for k, v in sc.items() if v is not None}
     return SearchPipelineResult(
-        results=list(results),
-        total_candidates=int(raw.get("total_candidates", 0)),
+        results=[dict(r) if isinstance(r, dict) else r for r in results],
+        total_candidates=_safe_int(raw.get("total_candidates"), 0),
         search_type=str(raw.get("search_type", "hybrid")),
         reranked=bool(raw.get("reranked", False)),
         cached=bool(raw.get("cached", False)),
-        duration_ms=int(raw.get("duration_ms", 0)),
+        duration_ms=_safe_int(raw.get("duration_ms"), 0),
         stage_metrics=stage_metrics,
         stage_counts=stage_counts,
         degraded=bool(raw.get("degraded", False)),
