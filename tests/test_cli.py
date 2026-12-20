@@ -534,3 +534,43 @@ class TestCliNoCommand:
         ):
             main()
         assert exc_info.value.code == 2  # argparse exits with 2 for usage errors
+
+
+class TestCliLazyLoading:
+    """Verify PEP 562 lazy exports on `team_memory.cli` and zero-heavy-import `--help` startup."""
+
+    def test_all_exported_symbols_resolvable_and_dir_complete(self) -> None:
+        import team_memory.cli as cli_pkg
+
+        dir_names = set(dir(cli_pkg))
+        assert set(cli_pkg.__all__).issubset(dir_names)
+        for sym in cli_pkg.__all__:
+            assert getattr(cli_pkg, sym) is not None
+        with pytest.raises(AttributeError):
+            _ = cli_pkg.__nonexistent_cli_symbol__
+
+    def test_import_and_help_do_not_eagerly_load_httpx_or_command_modules(self) -> None:
+        import json
+        import subprocess
+        import sys
+
+        src_root = str(Path(__file__).resolve().parents[1] / "src")
+        probe = (
+            "import json, sys; sys.path.insert(0, sys.argv[1]); "
+            "sys.argv = ['tm-cli', '--help']; "
+            "from team_memory.cli import main; "
+            "rc = 0\n"
+            "try:\n"
+            "    main()\n"
+            "except SystemExit as e:\n"
+            "    rc = e.code\n"
+            "cmd_mods = [m for m in sys.modules if m.startswith('team_memory.cli.commands.')]; "
+            "print(json.dumps({'rc': rc, 'httpx': 'httpx' in sys.modules, 'cmd_mods': cmd_mods, 'total': len(sys.modules)}))"
+        )
+        raw = subprocess.check_output([sys.executable, "-c", probe, src_root], text=True)
+        line = [ln for ln in raw.splitlines() if ln.startswith("{")][-1]
+        data = json.loads(line)
+        assert data["rc"] == 0
+        assert data["httpx"] is False
+        assert data["cmd_mods"] == []
+

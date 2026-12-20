@@ -8,13 +8,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import httpx as _default_httpx
 
-
-def _httpx():
-    """Resolve httpx from team_memory.cli for unittest.mock.patch compatibility."""
+def _httpx() -> Any:
+    """Resolve httpx lazily (via team_memory.cli when loaded for unittest.mock.patch compatibility)."""
     pkg = sys.modules.get("team_memory.cli")
-    return getattr(pkg, "httpx", _default_httpx)
+    if pkg is not None:
+        return getattr(pkg, "httpx")
+    import httpx
+
+    return httpx
 
 
 def _pkg_root() -> Path:
@@ -29,8 +31,26 @@ def _get_repo_root() -> Path:
     return _pkg_root().parent.parent
 
 
+def _has_ancestor_dotenv(start: str) -> bool:
+    """Fast stdlib check for any `.env` file in `start` or its parent directories."""
+    cur = os.path.abspath(start)
+    while True:
+        if os.path.isfile(os.path.join(cur, ".env")):
+            return True
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return False
+        cur = parent
+
+
 def _load_dotenv() -> None:
     """Load .env from current directory or parents (best-effort)."""
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = ""
+    if not ((cwd and _has_ancestor_dotenv(cwd)) or _has_ancestor_dotenv(os.path.dirname(__file__))):
+        return
     try:
         from dotenv import load_dotenv
 

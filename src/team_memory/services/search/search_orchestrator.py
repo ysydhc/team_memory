@@ -6,6 +6,7 @@ Extracted from ExperienceService to separate read (search) from write
 
 from __future__ import annotations
 
+import inspect
 import logging
 import time
 import uuid
@@ -170,21 +171,29 @@ class SearchOrchestrator:
                     duration_ms=duration_ms,
                 )
 
-                # Implicit feedback: increment recall_count for top results
+                # Implicit feedback: batch-increment recall_count for unique top results
                 result_ids: list[uuid.UUID] = []
+                seen_ids: set[uuid.UUID] = set()
                 for r in pipeline_result.results:
                     eid = r.get("group_id") or r.get("id")
                     if eid:
                         try:
-                            result_ids.append(uuid.UUID(str(eid)))
+                            uid = uuid.UUID(str(eid))
                         except (ValueError, TypeError):
-                            pass
+                            continue
+                        if uid not in seen_ids:
+                            seen_ids.add(uid)
+                            result_ids.append(uid)
                 if result_ids:
-                    for rid in result_ids:
-                        try:
-                            await repo.increment_recall_count(rid)
-                        except Exception:
-                            pass
+                    try:
+                        batch_inc = getattr(repo, "increment_recall_counts", None)
+                        if inspect.iscoroutinefunction(batch_inc):
+                            await batch_inc(result_ids)
+                        else:
+                            for rid in result_ids:
+                                await repo.increment_recall_count(rid)
+                    except Exception:
+                        pass
 
                 # Apply status-based post-processing: exclude promoted, penalize draft
                 processed_results = self._apply_status_filter(

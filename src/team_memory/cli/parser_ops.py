@@ -3,22 +3,51 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
+import sys
 from pathlib import Path
+from typing import Any, Callable
 
-from team_memory.cli.commands.admin import cmd_dream, cmd_status
-from team_memory.cli.commands.daemon import (
-    cmd_daemon_install,
-    cmd_daemon_start,
-    cmd_daemon_status,
-    cmd_daemon_stop,
-    cmd_daemon_uninstall,
-    cmd_server_down,
-    cmd_server_migrate,
-    cmd_server_up,
-)
-from team_memory.cli.commands.digest import cmd_digest_source
-from team_memory.cli.commands.eval import cmd_eval, cmd_ops_digest, cmd_verify_staleness
+
+def _lazy_cmd(module_name: str, func_name: str) -> Callable[[argparse.Namespace], Any]:
+    """Defer command module import until the selected subcommand is actually invoked."""
+
+    def _dispatch(args: argparse.Namespace) -> Any:
+        mod = importlib.import_module(module_name)
+        mod_fn = getattr(mod, func_name)
+        pkg = sys.modules.get("team_memory.cli")
+        if pkg is not None and func_name in pkg.__dict__:
+            pkg_fn = pkg.__dict__[func_name]
+            orig_map = getattr(pkg, "_ORIGINAL_ATTRS", {})
+            if pkg_fn is not mod_fn and pkg_fn is not orig_map.get(func_name):
+                return pkg_fn(args)
+        return mod_fn(args)
+
+    _dispatch.__name__ = func_name
+    _dispatch.__qualname__ = func_name
+    return _dispatch
+
+
+_ADMIN_MOD = "team_memory.cli.commands.admin"
+_DAEMON_MOD = "team_memory.cli.commands.daemon"
+_DIGEST_MOD = "team_memory.cli.commands.digest"
+_EVAL_MOD = "team_memory.cli.commands.eval"
+
+cmd_dream = _lazy_cmd(_ADMIN_MOD, "cmd_dream")
+cmd_status = _lazy_cmd(_ADMIN_MOD, "cmd_status")
+cmd_daemon_install = _lazy_cmd(_DAEMON_MOD, "cmd_daemon_install")
+cmd_daemon_start = _lazy_cmd(_DAEMON_MOD, "cmd_daemon_start")
+cmd_daemon_status = _lazy_cmd(_DAEMON_MOD, "cmd_daemon_status")
+cmd_daemon_stop = _lazy_cmd(_DAEMON_MOD, "cmd_daemon_stop")
+cmd_daemon_uninstall = _lazy_cmd(_DAEMON_MOD, "cmd_daemon_uninstall")
+cmd_server_down = _lazy_cmd(_DAEMON_MOD, "cmd_server_down")
+cmd_server_migrate = _lazy_cmd(_DAEMON_MOD, "cmd_server_migrate")
+cmd_server_up = _lazy_cmd(_DAEMON_MOD, "cmd_server_up")
+cmd_digest_source = _lazy_cmd(_DIGEST_MOD, "cmd_digest_source")
+cmd_eval = _lazy_cmd(_EVAL_MOD, "cmd_eval")
+cmd_ops_digest = _lazy_cmd(_EVAL_MOD, "cmd_ops_digest")
+cmd_verify_staleness = _lazy_cmd(_EVAL_MOD, "cmd_verify_staleness")
 
 
 def register_ops_subparsers(sub: argparse._SubParsersAction) -> None:

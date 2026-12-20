@@ -365,6 +365,79 @@ class TestMetrics:
 
         session.execute.assert_awaited_once()
 
+    @pytest.mark.asyncio
+    async def test_increment_recall_counts_noop_on_empty(self):
+        """increment_recall_counts([]) executes zero SQL statements."""
+        session = _make_mock_session()
+        repo = ExperienceRepository(session)
+        await repo.increment_recall_counts([])
+        session.execute.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_increment_recall_counts_sqlite_single_sql_and_coalesce(self):
+        """increment_recall_counts() deduplicates IDs, handles NULL via COALESCE, and runs 1 UPDATE."""
+        from sqlalchemy import event, text
+        from sqlalchemy.dialects import postgresql
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        executed_updates: list[str] = []
+
+        @event.listens_for(engine.sync_engine, "before_cursor_execute")
+        def _capture_sql(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("UPDATE"):
+                executed_updates.append(statement)
+
+        id1, id2, id3, untouched_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "CREATE TABLE experiences ("
+                        "id CHAR(32) PRIMARY KEY, recall_count INTEGER, updated_at TIMESTAMP)"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO experiences (id, recall_count) VALUES "
+                        "(:i1, NULL), (:i2, 3), (:i3, 0), (:i4, 7)"
+                    ),
+                    {"i1": id1.hex, "i2": id2.hex, "i3": id3.hex, "i4": untouched_id.hex},
+                )
+
+            factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+            async with factory() as sess:
+                repo = ExperienceRepository(sess)
+                # Pass duplicate id1 & id2 — each unique ID must still only increment by +1
+                await repo.increment_recall_counts([id1, id2, id1, id3, id2])
+                await sess.commit()
+
+            assert len(executed_updates) == 1
+            assert "coalesce" in executed_updates[0].lower()
+
+            async with engine.connect() as conn:
+                rows = dict(
+                    (
+                        await conn.execute(
+                            text("SELECT id, recall_count FROM experiences")
+                        )
+                    ).all()
+                )
+            assert rows[id1.hex] == 1
+            assert rows[id2.hex] == 4
+            assert rows[id3.hex] == 1
+            assert rows[untouched_id.hex] == 7
+        finally:
+            await engine.dispose()
+
+        # Verify PostgreSQL dialect compiles cleanly with COALESCE + IN
+        mock_sess = _make_mock_session()
+        await ExperienceRepository(mock_sess).increment_recall_counts([id1, id2])
+        pg_sql = str(mock_sess.execute.call_args[0][0].compile(dialect=postgresql.dialect()))
+        assert "UPDATE experiences SET recall_count=" in pg_sql
+        assert "coalesce(experiences.recall_count" in pg_sql
+        assert "WHERE experiences.id IN" in pg_sql
+
 
 # ============================================================
 # PROJECTS tests

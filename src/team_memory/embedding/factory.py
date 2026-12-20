@@ -10,11 +10,24 @@ from team_memory.embedding.base import EmbeddingProvider
 
 logger = logging.getLogger("team_memory.embedding.factory")
 
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _is_local_fallback_allowed(cfg: object) -> bool:
+    """Return True only when local SentenceTransformers fallback is explicitly enabled."""
+    if getattr(cfg, "allow_local_fallback", False) is True:
+        return True
+    env_val = os.environ.get("TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK", "")
+    return env_val.strip().lower() in _TRUTHY_ENV_VALUES
+
 
 def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
-    """Create the configured embedding provider with automatic degradation.
+    """Create the configured embedding provider with safe remote degradation.
 
-    Priority: configured provider -> Ollama -> OpenAI -> generic -> local.
+    Remote fallback chain: configured provider -> Ollama -> OpenAI -> generic.
+    Heavy local BAAI/bge-m3 (~2GB RSS) is only loaded when ``provider == 'local'``
+    or when ``embedding.allow_local_fallback=True`` /
+    ``TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK=1`` is explicitly set.
     """
     cfg = settings.embedding
     provider = cfg.provider
@@ -91,8 +104,13 @@ def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
         logger.info("Embedding provider: %s (configured)", provider)
         return result
 
+    allow_local_fallback = _is_local_fallback_allowed(cfg)
     logger.warning("Configured embedding provider '%s' unavailable, trying fallbacks...", provider)
-    fallback_order = ["ollama", "openai", "generic", "local"]
+    fallback_order = (
+        ["ollama", "openai", "generic", "local"]
+        if allow_local_fallback
+        else ["ollama", "openai", "generic"]
+    )
     for fb in fallback_order:
         if fb == provider:
             continue
@@ -100,6 +118,15 @@ def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
         if result is not None:
             logger.warning("Embedding provider degraded to: %s", fb)
             return result
+
+    if provider != "local" and not allow_local_fallback:
+        raise RuntimeError(
+            f"No remote embedding provider available (configured='{provider}'; automatic fallback to local "
+            "SentenceTransformers is disabled by default to prevent ~2GB RAM residency). "
+            "Start Ollama, set OPENAI_API_KEY / SILICONFLOW_API_KEY, or explicitly opt in via "
+            "embedding.allow_local_fallback=true or TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK=1 "
+            "(or set embedding.provider='local')."
+        )
 
     raise RuntimeError(
         "No embedding provider available. Install sentence-transformers, start Ollama, or set OPENAI_API_KEY."

@@ -3,27 +3,50 @@
 from __future__ import annotations
 
 import argparse
+import importlib
+import sys
+from typing import Any, Callable
 
-from team_memory.cli.commands.config_project import (
-    cmd_config_check,
-    cmd_config_init,
-    cmd_config_set,
-    cmd_config_show,
-    cmd_project_init,
-    cmd_project_list,
-    cmd_project_show,
-)
-from team_memory.cli.commands.memory import (
-    cmd_archive,
-    cmd_context,
-    cmd_feedback,
-    cmd_get_archive,
-    cmd_import,
-    cmd_recall,
-    cmd_save,
-    cmd_upload,
-)
-from team_memory.cli.commands.setup_mcp import cmd_setup
+
+def _lazy_cmd(module_name: str, func_name: str) -> Callable[[argparse.Namespace], Any]:
+    """Defer command module import until the selected subcommand is actually invoked."""
+
+    def _dispatch(args: argparse.Namespace) -> Any:
+        mod = importlib.import_module(module_name)
+        mod_fn = getattr(mod, func_name)
+        pkg = sys.modules.get("team_memory.cli")
+        if pkg is not None and func_name in pkg.__dict__:
+            pkg_fn = pkg.__dict__[func_name]
+            orig_map = getattr(pkg, "_ORIGINAL_ATTRS", {})
+            if pkg_fn is not mod_fn and pkg_fn is not orig_map.get(func_name):
+                return pkg_fn(args)
+        return mod_fn(args)
+
+    _dispatch.__name__ = func_name
+    _dispatch.__qualname__ = func_name
+    return _dispatch
+
+
+_CONFIG_PROJECT_MOD = "team_memory.cli.commands.config_project"
+_MEMORY_MOD = "team_memory.cli.commands.memory"
+_SETUP_MCP_MOD = "team_memory.cli.commands.setup_mcp"
+
+cmd_config_check = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_config_check")
+cmd_config_init = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_config_init")
+cmd_config_set = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_config_set")
+cmd_config_show = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_config_show")
+cmd_project_init = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_project_init")
+cmd_project_list = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_project_list")
+cmd_project_show = _lazy_cmd(_CONFIG_PROJECT_MOD, "cmd_project_show")
+cmd_archive = _lazy_cmd(_MEMORY_MOD, "cmd_archive")
+cmd_context = _lazy_cmd(_MEMORY_MOD, "cmd_context")
+cmd_feedback = _lazy_cmd(_MEMORY_MOD, "cmd_feedback")
+cmd_get_archive = _lazy_cmd(_MEMORY_MOD, "cmd_get_archive")
+cmd_import = _lazy_cmd(_MEMORY_MOD, "cmd_import")
+cmd_recall = _lazy_cmd(_MEMORY_MOD, "cmd_recall")
+cmd_save = _lazy_cmd(_MEMORY_MOD, "cmd_save")
+cmd_upload = _lazy_cmd(_MEMORY_MOD, "cmd_upload")
+cmd_setup = _lazy_cmd(_SETUP_MCP_MOD, "cmd_setup")
 
 
 def register_core_subparsers(sub: argparse._SubParsersAction) -> None:

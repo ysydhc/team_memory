@@ -60,6 +60,85 @@ class TestSearchOrchestratorSearch:
         mock_pipeline.search.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_batches_recall_count_updates_into_single_sql(self):
+        """Multiple recalled experiences execute 1 atomic batch UPDATE instead of N serial UPDATEs."""
+        import uuid
+        from contextlib import asynccontextmanager
+
+        from sqlalchemy import event, text
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        update_stmts: list[str] = []
+
+        @event.listens_for(engine.sync_engine, "before_cursor_execute")
+        def _count_updates(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("UPDATE"):
+                update_stmts.append(statement)
+
+        ids = [uuid.uuid4() for _ in range(5)]
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "CREATE TABLE experiences ("
+                        "id CHAR(32) PRIMARY KEY, recall_count INTEGER, updated_at TIMESTAMP)"
+                    )
+                )
+                for idx, eid in enumerate(ids):
+                    await conn.execute(
+                        text("INSERT INTO experiences (id, recall_count) VALUES (:id, :rc)"),
+                        {"id": eid.hex, "rc": None if idx == 0 else idx},
+                    )
+
+            factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+            @asynccontextmanager
+            async def _fake_get_session(_url: str):
+                async with factory() as sess:
+                    yield sess
+                    await sess.commit()
+
+            mock_pipeline = MagicMock()
+            mock_pipeline_result = MagicMock()
+            # Include duplicate group_id/id across hits to verify deduplication
+            mock_pipeline_result.results = [
+                *[
+                    {"id": str(eid), "title": f"Hit {i}", "score": 0.9 - i * 0.05, "status": "published"}
+                    for i, eid in enumerate(ids)
+                ],
+                {"group_id": str(ids[0]), "id": str(uuid.uuid4()), "title": "Grouped Hit", "score": 0.5, "status": "published"},
+            ]
+            mock_pipeline_result.search_type = "hybrid"
+            mock_pipeline_result.reranked = False
+            mock_pipeline_result.cached = False
+            mock_pipeline_result.stage_metrics = {}
+            mock_pipeline_result.stage_counts = {}
+            mock_pipeline_result.degraded = False
+            mock_pipeline_result.degraded_reason = None
+            mock_pipeline_result.low_confidence = False
+            mock_pipeline.search = AsyncMock(return_value=mock_pipeline_result)
+
+            orchestrator = SearchOrchestrator(
+                search_pipeline=mock_pipeline,
+                embedding_provider=MagicMock(),
+                db_url="sqlite+aiosqlite://",
+            )
+            with patch("team_memory.storage.database.get_session", _fake_get_session):
+                out = await orchestrator.search(query="batch recall count", max_results=6)
+
+            assert len(out.results) == 6
+            assert len(update_stmts) == 1
+
+            async with engine.connect() as conn:
+                counts = dict((await conn.execute(text("SELECT id, recall_count FROM experiences"))).all())
+            for idx, eid in enumerate(ids):
+                expected = 1 if idx == 0 else idx + 1
+                assert counts[eid.hex] == expected
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
     async def test_legacy_fallback_when_no_pipeline(self):
         """When no pipeline is configured, falls back to legacy search."""
         mock_embedding = MagicMock()

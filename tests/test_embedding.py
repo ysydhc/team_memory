@@ -212,3 +212,115 @@ class TestConcurrencyLimitedEmbedding:
         await asyncio.gather(*tasks)
 
         assert peak_concurrent <= max_concurrent
+
+
+class TestEmbeddingFactoryLocalFallbackGate:
+    """Verify remote embedding degradation does NOT silently load 2GB LocalEmbedding unless opted in."""
+
+    def _make_remote_failing_settings(self, provider: str = "openai", *, allow_local_fallback: bool = False):
+        from team_memory.config import Settings
+
+        s = Settings()
+        s.embedding.provider = provider  # type: ignore[assignment]
+        s.embedding.allow_local_fallback = allow_local_fallback
+        s.embedding.openai.api_key = ""
+        s.embedding.openai.api_key_env = "TM_TEST_UNSET_OPENAI_KEY"
+        s.embedding.generic.api_key = ""
+        s.embedding.generic.base_url = "http://localhost:8080/v1"
+        return s
+
+    def test_explicit_local_provider_loads_local_embedding(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import sys
+        import types
+        from unittest.mock import patch
+
+        from team_memory.embedding.factory import create_embedding_provider
+
+        monkeypatch.delenv("TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK", raising=False)
+        settings = self._make_remote_failing_settings(provider="local", allow_local_fallback=False)
+
+        local_calls: list[dict] = []
+
+        class FakeLocal(_DummyEmbedding):
+            def __init__(self, **kwargs):
+                super().__init__(dim=kwargs.get("dim", 1024))
+                local_calls.append(kwargs)
+
+        fake_mod = types.ModuleType("team_memory.embedding.local_provider")
+        fake_mod.LocalEmbedding = FakeLocal  # type: ignore[attr-defined]
+
+        with patch.dict(sys.modules, {"team_memory.embedding.local_provider": fake_mod}):
+            prov = create_embedding_provider(settings)
+
+        assert isinstance(prov, FakeLocal)
+        assert len(local_calls) == 1
+
+    def test_remote_failure_blocks_local_fallback_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import sys
+        import types
+        from unittest.mock import patch
+
+        from team_memory.embedding.factory import create_embedding_provider
+
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+        monkeypatch.delenv("TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK", raising=False)
+        settings = self._make_remote_failing_settings(provider="openai", allow_local_fallback=False)
+
+        local_calls = 0
+
+        class FakeLocal(_DummyEmbedding):
+            def __init__(self, **_kwargs):
+                nonlocal local_calls
+                local_calls += 1
+                super().__init__(dim=1024)
+
+        fake_mod = types.ModuleType("team_memory.embedding.local_provider")
+        fake_mod.LocalEmbedding = FakeLocal  # type: ignore[attr-defined]
+
+        with (
+            patch("team_memory.embedding.ollama_provider.OllamaEmbedding", side_effect=RuntimeError("ollama offline")),
+            patch.dict(sys.modules, {"team_memory.embedding.local_provider": fake_mod}),
+        ):
+            with pytest.raises(RuntimeError) as exc_info:
+                create_embedding_provider(settings)
+
+        assert local_calls == 0
+        msg = str(exc_info.value)
+        assert "allow_local_fallback" in msg
+        assert "TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK=1" in msg
+
+    @pytest.mark.parametrize("via_env", [False, True])
+    def test_remote_failure_allows_local_fallback_when_explicitly_enabled(
+        self, monkeypatch: pytest.MonkeyPatch, via_env: bool
+    ) -> None:
+        import sys
+        import types
+        from unittest.mock import patch
+
+        from team_memory.embedding.factory import create_embedding_provider
+
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+        if via_env:
+            monkeypatch.setenv("TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK", "1")
+            settings = self._make_remote_failing_settings(provider="openai", allow_local_fallback=False)
+        else:
+            monkeypatch.delenv("TEAM_MEMORY_ALLOW_LOCAL_EMBEDDING_FALLBACK", raising=False)
+            settings = self._make_remote_failing_settings(provider="openai", allow_local_fallback=True)
+
+        class FakeLocal(_DummyEmbedding):
+            def __init__(self, **kwargs):
+                super().__init__(dim=kwargs.get("dim", 1024))
+
+        fake_mod = types.ModuleType("team_memory.embedding.local_provider")
+        fake_mod.LocalEmbedding = FakeLocal  # type: ignore[attr-defined]
+
+        with (
+            patch("team_memory.embedding.ollama_provider.OllamaEmbedding", side_effect=RuntimeError("ollama offline")),
+            patch.dict(sys.modules, {"team_memory.embedding.local_provider": fake_mod}),
+        ):
+            prov = create_embedding_provider(settings)
+
+        assert isinstance(prov, FakeLocal)
+

@@ -58,6 +58,7 @@ class EmbeddingConfig(BaseModel):
     """Embedding service configuration."""
 
     provider: Literal["ollama", "openai", "local", "generic"] = ""  # must be explicitly configured
+    allow_local_fallback: bool = False
     ollama: OllamaEmbeddingConfig = Field(default_factory=OllamaEmbeddingConfig)
     openai: OpenAIEmbeddingConfig = Field(default_factory=OpenAIEmbeddingConfig)
     local: LocalEmbeddingConfig = Field(default_factory=LocalEmbeddingConfig)

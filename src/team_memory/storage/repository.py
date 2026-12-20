@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import desc, func, select, text, update
@@ -918,8 +919,29 @@ class ExperienceRepository:
     async def increment_recall_count(self, experience_id: uuid.UUID) -> None:
         """Increment recall_count (experience appeared in search results)."""
         await self._session.execute(
-            update(Experience).where(Experience.id == experience_id).values(recall_count=Experience.recall_count + 1)
+            update(Experience)
+            .where(Experience.id == experience_id)
+            .values(recall_count=func.coalesce(Experience.recall_count, 0) + 1)
         )
+
+    async def increment_recall_counts(self, experience_ids: Sequence[uuid.UUID]) -> None:
+        """Atomically increment recall_count by 1 for unique IDs in a single UPDATE."""
+        unique_ids: list[uuid.UUID] = []
+        seen: set[uuid.UUID] = set()
+        for raw_id in experience_ids:
+            uid = raw_id if isinstance(raw_id, uuid.UUID) else uuid.UUID(str(raw_id))
+            if uid not in seen:
+                seen.add(uid)
+                unique_ids.append(uid)
+        if not unique_ids:
+            return
+        for offset in range(0, len(unique_ids), 900):
+            chunk = unique_ids[offset : offset + 900]
+            await self._session.execute(
+                update(Experience)
+                .where(Experience.id.in_(chunk))
+                .values(recall_count=func.coalesce(Experience.recall_count, 0) + 1)
+            )
 
     async def increment_used_count(self, experience_id: uuid.UUID) -> None:
         """Increment used_count (agent actually referenced the experience)."""
