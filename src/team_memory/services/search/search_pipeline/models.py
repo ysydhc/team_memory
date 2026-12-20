@@ -36,6 +36,7 @@ class SearchRequest:
     include_archives: bool = False
     include_promoted: bool = False
     include_superseded: bool = False
+    include_drafts: bool = False
     session_id: str | None = None
     fallback_projects: list[str] | None = None
     intent_type: str | None = None

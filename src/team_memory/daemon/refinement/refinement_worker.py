@@ -412,6 +412,25 @@ class RefinementWorker:
         if self._queue and hasattr(self._queue, "dequeue_by_session"):
             self._queue.dequeue_by_session(session_id)
 
+    async def _discard_draft(self, draft_id: str, experience_id: str | None = None) -> None:
+        """Soft-delete any newly created PG orphan draft and mark local session 'skipped'."""
+        if experience_id and hasattr(self._sink, "delete_experience"):
+            try:
+                await self._sink.delete_experience(experience_id)
+                logger.info(
+                    "Soft-deleted rejected PG orphan draft %s for session %s",
+                    experience_id,
+                    draft_id,
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to soft-delete rejected PG draft %s for session %s",
+                    experience_id,
+                    draft_id,
+                    exc_info=True,
+                )
+        await self._skip_session(draft_id)
+
     async def _mark_idle_sessions(self) -> None:
         """Auto-mark idle active sessions for refinement and expire >7d zombie active sessions."""
         idle_minutes = getattr(self._cfg, "idle_timeout_minutes", 30)
@@ -566,7 +585,8 @@ class RefinementWorker:
                             draft_id,
                             s_title[:40],
                         )
-                        await self._skip_session(draft_id)
+                        stale_exp_id = payload.get("experience_id") if isinstance(payload, dict) else None
+                        await self._discard_draft(draft_id, str(stale_exp_id) if stale_exp_id else None)
                         continue
 
                     logger.info("skip_llm: replaying publish for %s", draft_id)
@@ -659,6 +679,7 @@ class RefinementWorker:
 
         if not content.strip():
             logger.info("Skipping empty draft %s (no content to refine)", draft_id)
+            await self._skip_session(draft_id)
             return
 
         # Step 0: Pre-refinement dedup check (single recall for both dedup + context)
@@ -727,12 +748,14 @@ class RefinementWorker:
             raise RuntimeError(f"draft_save failed for local draft {draft_id}: {err_msg}")
 
         experience_id = save_result.get("id")
+        created_new_draft = bool(experience_id)
 
         # Handle dedup response — use candidate id if available
         if not experience_id and save_result.get("code") == "duplicate_detected":
             candidates = save_result.get("candidates", [])
             if candidates:
                 experience_id = candidates[0].get("id")
+                created_new_draft = False
                 logger.info(
                     "Dedup detected, using candidate experience_id=%s for local draft %s",
                     experience_id,
@@ -834,9 +857,10 @@ class RefinementWorker:
                         1,
                         {"project": project},
                     )
-                await self._buf.mark_published(draft_id)
-                if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                    self._queue.dequeue_by_session(draft_id)
+                await self._discard_draft(
+                    draft_id,
+                    experience_id if created_new_draft else None,
+                )
                 return
 
             score = await self._quality_score(structured)
@@ -860,9 +884,10 @@ class RefinementWorker:
                         1,
                         {"project": project, "reason": "below_threshold", "discard_category": "true_noise"},
                     )
-                await self._buf.mark_published(draft_id)
-                if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                    self._queue.dequeue_by_session(draft_id)
+                await self._discard_draft(
+                    draft_id,
+                    experience_id if created_new_draft else None,
+                )
                 return
 
             # Gate passed — record score
@@ -898,9 +923,10 @@ class RefinementWorker:
                 len(refined_solution),
                 len(refined_problem),
             )
-            await self._buf.mark_published(draft_id)
-            if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                self._queue.dequeue_by_session(draft_id)
+            await self._discard_draft(
+                draft_id,
+                experience_id if created_new_draft else None,
+            )
             return
 
         # Persist validated LLM output for crash recovery ONLY after quality & content guards pass

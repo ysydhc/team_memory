@@ -95,6 +95,14 @@ def evaluate_agy_trajectory(parsed: dict[str, Any]) -> tuple[bool, str]:
     if not user_turns or not asst_turns:
         return False, "missing_user_or_assistant_turns"
 
+    from team_memory.daemon.refinement.query_noise import is_system_helper_session
+
+    if is_system_helper_session(
+        str(user_turns[0].get("content") or ""),
+        project=str(parsed.get("project") or ""),
+    ):
+        return False, "system_helper_prompt"
+
     total_chars = sum(len(str(t.get("content") or "")) + len(str(t.get("thinking") or "")) for t in turns)
     if total_chars < 200 and not recent_tools:
         return False, "too_short"
@@ -183,6 +191,9 @@ async def import_agy_sessions(
             existing = await buf.get_session(session_id)
             if existing and existing.get("status") in (
                 "published",
+                "skipped",
+                "expired",
+                "discarded",
                 "needs_refinement",
                 "refining",
                 "publishing",

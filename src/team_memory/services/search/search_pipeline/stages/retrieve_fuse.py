@@ -231,6 +231,8 @@ class SearchRetrieveFuseMixin:
             prom_kw["include_promoted"] = True
         if getattr(request, "include_superseded", False):
             prom_kw["include_superseded"] = True
+        if getattr(request, "include_drafts", False):
+            prom_kw["include_drafts"] = True
         raw = await repo.search_by_vector(
             query_embedding=query_embedding,
             max_results=limit,
@@ -385,6 +387,8 @@ class SearchRetrieveFuseMixin:
             prom_kw["include_promoted"] = True
         if getattr(request, "include_superseded", False):
             prom_kw["include_superseded"] = True
+        if getattr(request, "include_drafts", False):
+            prom_kw["include_drafts"] = True
         is_default_proj = (request.project or "default") in ("default", "team_memory")
         get_session_fn = _pkg_attr("get_session", _default_get_session)
         exp_repo_cls = _pkg_attr("ExperienceRepository", _DefaultExperienceRepository)

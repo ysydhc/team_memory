@@ -372,6 +372,7 @@ class ExperienceRepository:
         offset: int = 0,
         include_promoted: bool = False,
         include_superseded: bool = False,
+        include_drafts: bool = False,
         binary_quantize: bool | None = None,
         oversample: int | None = None,
     ) -> list[dict]:
@@ -396,6 +397,7 @@ class ExperienceRepository:
             offset=offset,
             include_promoted=include_promoted,
             include_superseded=include_superseded,
+            include_drafts=include_drafts,
             binary_quantize=use_bq,
             oversample=bq_oversample,
         )
@@ -419,6 +421,7 @@ class ExperienceRepository:
         offset: int = 0,
         include_promoted: bool = False,
         include_superseded: bool = False,
+        include_drafts: bool = False,
     ) -> list[dict]:
         """Full-text search using PostgreSQL tsvector/tsquery with unified technical tokenizer."""
         from team_memory.storage.query_builders import build_fts_search
@@ -434,6 +437,7 @@ class ExperienceRepository:
             offset=offset,
             include_promoted=include_promoted,
             include_superseded=include_superseded,
+            include_drafts=include_drafts,
         )
         result = await self._session.execute(stmt)
         rows = result.all()

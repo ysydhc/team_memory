@@ -40,7 +40,8 @@ class BatchOpsService:
             sql = (
                 "SELECT id, title, description, solution, tags, project, created_at "
                 "FROM experiences "
-                "WHERE embedding IS NULL AND is_deleted = FALSE"
+                "WHERE embedding IS NULL AND is_deleted = FALSE "
+                "AND exp_status IN ('published', 'promoted')"
             )
             params: dict = {"limit": limit}
             if cursor_id is not None:

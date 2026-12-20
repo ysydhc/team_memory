@@ -23,17 +23,19 @@ def active_filter(
     current_user: str | None = None,
     *,
     include_superseded: bool = False,
+    include_drafts: bool = True,
 ) -> list:
     """Build visibility WHERE clauses.
 
     Returns a list of SQLAlchemy filter expressions:
     - is_deleted == False (always)
-    - published/promoted for all; OR published/promoted/draft(own) when current_user is set
+    - published/promoted when include_drafts=False or current_user is None;
+      OR published/promoted/draft(own) when include_drafts=True and current_user is set
     - valid_until IS NULL (bi-temporal active filter: excludes superseded experiences unless include_superseded=True)
     - exclude placeholder-titled ("Draft <hex>") and empty-titled experiences
     """
     base = [Experience.is_deleted == False]  # noqa: E712
-    if current_user:
+    if current_user and include_drafts:
         base.append(
             or_(
                 Experience.exp_status.in_(["published", "promoted"]),
@@ -166,6 +168,7 @@ def build_vector_search(
     offset: int = 0,
     include_promoted: bool = True,
     include_superseded: bool = False,
+    include_drafts: bool = False,
     binary_quantize: bool = True,
     oversample: int = 10,
 ) -> Select:
@@ -186,7 +189,11 @@ def build_vector_search(
         stage1_q = select(Experience).where(Experience.embedding.is_not(None))
         if project not in ("*", "all"):
             stage1_q = stage1_q.where(Experience.project == project_value(project))
-        for f in active_filter(current_user, include_superseded=include_superseded):
+        for f in active_filter(
+            current_user,
+            include_superseded=include_superseded,
+            include_drafts=include_drafts,
+        ):
             stage1_q = stage1_q.where(f)
         if tags:
             stage1_q = stage1_q.where(Experience.tags.overlap(tags))
@@ -222,7 +229,11 @@ def build_vector_search(
     if offset > 0:
         stmt = stmt.offset(offset)
 
-    for f in active_filter(current_user, include_superseded=include_superseded):
+    for f in active_filter(
+        current_user,
+        include_superseded=include_superseded,
+        include_drafts=include_drafts,
+    ):
         stmt = stmt.where(f)
 
     if tags:
@@ -352,6 +363,7 @@ def build_fts_search(
     offset: int = 0,
     include_promoted: bool = True,
     include_superseded: bool = False,
+    include_drafts: bool = False,
 ) -> Select:
     """Build full-text search statement. Returns SQLAlchemy Select.
 
@@ -373,7 +385,11 @@ def build_fts_search(
     if offset > 0:
         stmt = stmt.offset(offset)
 
-    for f in active_filter(current_user, include_superseded=include_superseded):
+    for f in active_filter(
+        current_user,
+        include_superseded=include_superseded,
+        include_drafts=include_drafts,
+    ):
         stmt = stmt.where(f)
 
     if tags:

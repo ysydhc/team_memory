@@ -408,6 +408,19 @@ async def process_session_start(
     )
     project = resolved or input_data.get("project", "") or None
 
+    from team_memory.utils.query_noise import is_system_helper_session
+
+    if is_system_helper_session(
+        str(input_data.get("prompt") or ""),
+        project=project or str(input_data.get("project") or ""),
+    ):
+        logger.debug(
+            "[SHORT_CIRCUIT] session_start skipped system helper session=%s project=%s",
+            conversation_id[:8] if conversation_id else "?",
+            project or input_data.get("project") or "",
+        )
+        return {"project": project or "", "additional_context": "", "l0_manifest": ""}
+
     # Persist project mapping so later hooks (which may lack workspace) can look it up
     if buf is not None and conversation_id and project:
         if is_explicit and sticky_project and sticky_project != project and hasattr(buf, "update_session_project"):
@@ -516,22 +529,32 @@ async def process_before_prompt(
     # Fallback: if no workspace matched, use sticky_project if present
     if project is None and sticky_project:
         project = sticky_project
+    if project is None and input_data.get("project"):
+        project = str(input_data.get("project"))
+
+    # Hard block automated background observer / bridge / helper subagents BEFORE buffering
+    from team_memory.utils.query_noise import is_automated_observer_prompt, is_system_helper_session
+
+    if is_automated_observer_prompt(prompt) or is_system_helper_session(
+        prompt,
+        project=project or str(input_data.get("project") or ""),
+    ):
+        if buf and session_id != "unknown" and hasattr(buf, "get_session") and hasattr(buf, "mark_session"):
+            existing_sess = await buf.get_session(session_id)
+            if isinstance(existing_sess, dict) and existing_sess.get("status") == "active":
+                await buf.mark_session(session_id, "skipped")
+        return {
+            "results": [],
+            "project": project or "",
+            "intent": "none",
+            "is_noise": True,
+            "noise_reason": "rule",
+        }
 
     # Update session sticky project when explicitly resolved to a new project
     if buf and session_id != "unknown" and project and is_explicit:
         if sticky_project and sticky_project != project and hasattr(buf, "update_session_project"):
             await buf.update_session_project(session_id, project)
-
-    # Hard block automated background observer / bridge subagents BEFORE buffering
-    from team_memory.utils.query_noise import is_automated_observer_prompt
-
-    if is_automated_observer_prompt(prompt):
-        return {
-            "results": [],
-            "project": project or "",
-            "is_noise": True,
-            "noise_reason": "rule",
-        }
 
     # Store user message in conversation buffer (always, not just on trigger keywords)
     if buf and prompt.strip():
@@ -854,8 +877,11 @@ async def process_after_response(
             await buf.update_session_project(session_id, project)
 
     if project is None:
-        logger.debug("No project resolved for workspace: %s — falling back to 'default'", workspace_roots)
-        project = "default"
+        if input_data.get("project"):
+            project = str(input_data.get("project"))
+        else:
+            logger.debug("No project resolved for workspace: %s — falling back to 'default'", workspace_roots)
+            project = "default"
 
     resolved_project_out = project if project != "default" else ""
 
@@ -863,14 +889,30 @@ async def process_after_response(
         logger.debug("Empty response_text, skipping draft pipeline for session=%s", session_id)
         return {"action": "ok", "convergence": False, "draft_id": "", "project": resolved_project_out}
 
-    from team_memory.utils.query_noise import is_automated_observer_prompt
+    from team_memory.utils.query_noise import is_automated_observer_prompt, is_system_helper_session
 
-    if is_automated_observer_prompt(prompt_hint) or is_automated_observer_prompt(response_text):
+    effective_proj_hint = project if project != "default" else str(input_data.get("project") or "")
+    if (
+        is_automated_observer_prompt(prompt_hint)
+        or is_automated_observer_prompt(response_text)
+        or is_system_helper_session(prompt_hint, project=effective_proj_hint)
+    ):
+        if session_id != "unknown" and buf is not None and hasattr(buf, "get_session") and hasattr(buf, "mark_session"):
+            existing_sess = await buf.get_session(session_id)
+            if isinstance(existing_sess, dict) and existing_sess.get("status") == "active":
+                await buf.mark_session(session_id, "skipped")
         return {"action": "ignored_observer", "convergence": False, "draft_id": "", "project": resolved_project_out}
     if buf is not None and session_id != "unknown" and hasattr(buf, "get_user_messages"):
         try:
             existing_users = await buf.get_user_messages(session_id)
-            if isinstance(existing_users, list) and any(is_automated_observer_prompt(str(m)) for m in existing_users):
+            if isinstance(existing_users, list) and any(
+                is_automated_observer_prompt(str(m.get("content") if isinstance(m, dict) else m))
+                for m in existing_users
+            ):
+                if hasattr(buf, "get_session") and hasattr(buf, "mark_session"):
+                    existing_sess = await buf.get_session(session_id)
+                    if isinstance(existing_sess, dict) and existing_sess.get("status") == "active":
+                        await buf.mark_session(session_id, "skipped")
                 return {
                     "action": "ignored_observer",
                     "convergence": False,
@@ -949,7 +991,8 @@ async def process_after_response(
         # Check session status — handle already-processed sessions
         session = await buf.get_session(session_id)
         if session and session.get("status") not in ("active", None):
-            if session.get("status") == "published":
+            sess_status = session.get("status")
+            if sess_status == "published":
                 # Session was published before but conversation continued —
                 # reset to active so new content can produce fresh experiences
                 await buf.mark_session(session_id, "active")
@@ -957,12 +1000,27 @@ async def process_after_response(
                     "[CONVERGE] session=%s was published, resetting to active for new content",
                     session_id[:8],
                 )
+            elif sess_status in ("skipped", "expired", "discarded"):
+                # Rejected / terminal sessions must NOT reset to active, preventing multi-turn
+                # re-entry from spawning repeated empty-solution draft orphans in PostgreSQL.
+                logger.info(
+                    "[CONVERGE] session=%s in terminal status=%s, preventing re-entry",
+                    session_id[:8],
+                    sess_status,
+                )
+                return {
+                    "action": "ok",
+                    "convergence": False,
+                    "draft_id": session_id,
+                    "project": resolved_project_out,
+                    "tool_observations": tool_obs,
+                }
             else:
                 # In-flight states (needs_refinement, refining, publishing) — skip
                 logger.debug(
                     "[CONVERGE] session=%s in status=%s, skipping",
                     session_id[:8],
-                    session.get("status"),
+                    sess_status,
                 )
                 return {
                     "action": "ok",
@@ -1022,6 +1080,23 @@ async def process_session_end(
     session = await buf.get_session(session_id)
 
     if not session or session.get("status") != "active":
+        return {"action": "ok", "flushed": False}
+
+    from team_memory.utils.query_noise import is_system_helper_session
+
+    sess_proj = str(session.get("project") or "") if isinstance(session, dict) else ""
+    first_u_text = str(input_data.get("prompt") or "")
+    if not first_u_text and hasattr(buf, "get_user_messages"):
+        try:
+            u_list = await buf.get_user_messages(session_id)
+            if isinstance(u_list, list) and u_list:
+                u0 = u_list[0]
+                first_u_text = str(u0.get("content") or "") if isinstance(u0, dict) else str(u0 or "")
+        except Exception:
+            first_u_text = ""
+    if is_system_helper_session(first_u_text, project=sess_proj):
+        if hasattr(buf, "mark_session"):
+            await buf.mark_session(session_id, "skipped")
         return {"action": "ok", "flushed": False}
 
     # Always try personal memory extraction on session end (flush even 1 remaining substantive message)

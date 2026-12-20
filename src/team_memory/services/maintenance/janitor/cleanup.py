@@ -151,6 +151,79 @@ class JanitorCleanupMixin:
                 "cutoff_date": cutoff_date.isoformat(),
             }
 
+    async def cleanup_orphan_drafts(
+        self,
+        *,
+        older_than_minutes: int = 120,
+        project: str | None = None,
+        dry_run: bool = False,
+        sample_limit: int = 10,
+    ) -> dict:
+        """Idempotently soft-delete (or dry-run preview) empty-solution orphan drafts.
+
+        Targets experiences with ``is_deleted == False``, ``exp_status == 'draft'``,
+        and empty ``solution`` (optionally older than ``older_than_minutes``).
+        When ``dry_run=True``, executes a strictly read-only SELECT without committing.
+        """
+        async with self._session() as session:
+            now = _utcnow()
+            conditions = [
+                Experience.is_deleted == False,  # noqa: E712
+                Experience.exp_status == "draft",
+                or_(
+                    Experience.solution.is_(None),
+                    func.length(func.trim(Experience.solution)) == 0,
+                ),
+            ]
+            cutoff: datetime | None = None
+            if older_than_minutes > 0:
+                cutoff = now - timedelta(minutes=older_than_minutes)
+                conditions.append(Experience.created_at <= cutoff)
+
+            if project:
+                conditions.append(Experience.project == project)
+
+            query = select(Experience).where(and_(*conditions)).order_by(Experience.created_at.desc())
+            result = await session.execute(query)
+            orphan_rows = list(result.scalars().all())
+            matched_count = len(orphan_rows)
+
+            samples = [
+                {
+                    "id": str(exp.id),
+                    "project": str(exp.project or ""),
+                    "title": str(exp.title or "")[:80],
+                    "recall_count": int(getattr(exp, "recall_count", 0) or 0),
+                    "created_at": exp.created_at.isoformat() if getattr(exp, "created_at", None) else None,
+                }
+                for exp in orphan_rows[: max(0, int(sample_limit))]
+            ]
+
+            soft_deleted_count = 0
+            if not dry_run and orphan_rows:
+                for exp in orphan_rows:
+                    exp.is_deleted = True
+                    exp.deleted_at = now
+                await session.commit()
+                soft_deleted_count = matched_count
+                logger.info(
+                    "Orphan draft cleanup completed: soft-deleted %d empty-solution draft(s) "
+                    "(older_than_minutes=%d, project=%s)",
+                    soft_deleted_count,
+                    older_than_minutes,
+                    project or "all",
+                )
+
+            return {
+                "dry_run": bool(dry_run),
+                "matched_count": matched_count,
+                "soft_deleted_count": soft_deleted_count,
+                "older_than_minutes": int(older_than_minutes),
+                "cutoff": cutoff.isoformat() if cutoff else None,
+                "project": project,
+                "samples": samples,
+            }
+
     async def prune_personal_memory(self, older_than_days: int = 90) -> dict:
         """Remove old dynamic personal memories and semantically compact static user personas.
 

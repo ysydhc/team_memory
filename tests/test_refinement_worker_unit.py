@@ -1039,8 +1039,9 @@ class TestQualityGateRefineOne:
         sink.draft_publish.assert_not_awaited()
         # update_experience should NOT be called (refined data is discarded)
         sink.update_experience.assert_not_awaited()
-        # Local draft should be marked published
-        buf.mark_published.assert_awaited_once_with("d-001")
+        # Orphan PG draft must be soft-deleted and local session marked skipped
+        sink.delete_experience.assert_awaited_once_with("exp-qg1")
+        buf.mark_session.assert_awaited_once_with("d-001", "skipped")
 
     @pytest.mark.asyncio
     async def test_quality_score_too_low_discards(self):
@@ -1062,7 +1063,8 @@ class TestQualityGateRefineOne:
 
         sink.draft_publish.assert_not_awaited()
         sink.update_experience.assert_not_awaited()
-        buf.mark_published.assert_awaited_once_with("d-001")
+        sink.delete_experience.assert_awaited_once_with("exp-qg2")
+        buf.mark_session.assert_awaited_once_with("d-001", "skipped")
 
     @pytest.mark.asyncio
     async def test_quality_score_at_threshold_passes(self):

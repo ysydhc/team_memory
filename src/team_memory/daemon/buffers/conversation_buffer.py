@@ -29,7 +29,8 @@ def _derive_provisional_title(user_content: str, assistant_content: str) -> str:
         if not raw_source or not raw_source.strip():
             continue
         cleaned = re.sub(r"```[\s\S]*?```", " ", raw_source)
-        cleaned = re.sub(r"[#*`>\[\]]+", " ", cleaned)
+        cleaned = re.sub(r"</?(?:USER_REQUEST|SYSTEM_MESSAGE|ADDITIONAL_METADATA)\b[^>]*>", " ", cleaned, flags=re.I)
+        cleaned = re.sub(r"[#*`><\[\]]+", " ", cleaned)
         for clause in _PROVISIONAL_SENTENCE_RE.split(cleaned):
             cand = re.sub(r"\s+", " ", clause).strip(" ，,;；:：-—")
             if not cand or cand.startswith("工作区锁定:") or len(cand) < 5:

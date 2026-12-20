@@ -156,6 +156,10 @@ class TMSink(ABC):
         """Mark old_experience_id as superseded by new_experience_id (optional sink hook)."""
         return {"resolved": False, "old_id": old_experience_id, "new_id": new_experience_id}
 
+    async def delete_experience(self, experience_id: str) -> dict:
+        """Soft-delete an experience (e.g. cleanup orphan draft after quality-gate rejection)."""
+        return {"deleted": False, "id": experience_id}
+
     async def archive_upsert(
         self,
         *,
@@ -364,6 +368,13 @@ class LocalTMSink(TMSink):
             actor=self._user,
         )
 
+    async def delete_experience(self, experience_id: str) -> dict:
+        """Soft-delete an experience via ExperienceService."""
+        _ensure_ops()
+        ctx = _daemon_context()
+        deleted = await ctx.service.soft_delete(experience_id)
+        return {"deleted": bool(deleted), "id": experience_id}
+
     async def archive_upsert(
         self,
         *,
@@ -424,8 +435,9 @@ class RemoteTMSink(TMSink):
         "archive_upsert": ("POST", "/api/v1/mcp/archive-upsert"),
         "get_archive": ("GET", "/api/v1/mcp/archive/{archive_id}"),
         "feedback": ("POST", "/api/v1/mcp/feedback"),
-        # update_experience 暂无 /mcp/ 端点，fallback 到 REST API
+        # update_experience / delete_experience 暂无 /mcp/ 端点，fallback 到 REST API
         "update_experience": ("PUT", "/api/v1/experiences/{experience_id}"),
+        "delete_experience": ("DELETE", "/api/v1/experiences/{experience_id}"),
     }
 
     def __init__(self, base_url: str, user: str = "daemon") -> None:
@@ -455,6 +467,8 @@ class RemoteTMSink(TMSink):
         async with httpx.AsyncClient(timeout=30.0) as client:
             if method == "GET":
                 resp = await client.get(url, headers=self._headers())
+            elif method == "DELETE":
+                resp = await client.delete(url, headers=self._headers())
             else:
                 resp = await client.request(method, url, json=body or {}, headers=self._headers())
             resp.raise_for_status()
@@ -609,6 +623,22 @@ class RemoteTMSink(TMSink):
             body,
             path_params={"experience_id": experience_id},
         )
+
+    async def delete_experience(self, experience_id: str) -> dict:
+        """Soft-delete an experience via REST DELETE /api/v1/experiences/{experience_id}."""
+        try:
+            res = await self._request(
+                "DELETE",
+                "/api/v1/experiences/{experience_id}",
+                path_params={"experience_id": experience_id},
+            )
+            if isinstance(res, dict):
+                return {"deleted": True, "id": experience_id, **res}
+            return {"deleted": True, "id": experience_id}
+        except httpx.HTTPStatusError as exc:
+            if exc.response is not None and exc.response.status_code == 404:
+                return {"deleted": False, "id": experience_id, "not_found": True}
+            raise
 
     async def increment_used_count(self, experience_id: str) -> None:
         """Increment used_count via feedback endpoint (rating=5 triggers used_count+1)."""

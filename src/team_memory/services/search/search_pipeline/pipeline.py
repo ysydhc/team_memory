@@ -104,6 +104,8 @@ class SearchPipeline(
             if request.fallback_projects
             else self._reranker_signature
         )
+        if getattr(request, "include_drafts", False):
+            cache_sig = f"{cache_sig}|drafts:1"
         if self._cache.enabled:
             cached = await self._cache.get(
                 request.query,
@@ -281,13 +283,19 @@ class SearchPipeline(
             duration_ms=stage_metrics["retrieve_fuse_ms"],
         )
 
-        # Exclude promoted experiences before boost/adaptive-filter/truncation unless requested
-        if not getattr(request, "include_promoted", False):
-            candidates = [
-                c
-                for c in candidates
-                if (c.data.get("status") or c.data.get("exp_status", "published")) != "promoted"
-            ]
+        # Exclude promoted / draft experiences before boost/adaptive-filter/truncation unless requested
+        include_promoted_req = getattr(request, "include_promoted", False)
+        include_drafts_req = getattr(request, "include_drafts", False)
+        if not include_promoted_req or not include_drafts_req:
+            filtered_candidates = []
+            for c in candidates:
+                c_status = c.data.get("status") or c.data.get("exp_status", "published")
+                if c_status == "promoted" and not include_promoted_req:
+                    continue
+                if c_status == "draft" and not include_drafts_req:
+                    continue
+                filtered_candidates.append(c)
+            candidates = filtered_candidates
 
         # Stage 5: Exact match boost
         if getattr(self._search_config, "enable_exact_boost", True) is not False:

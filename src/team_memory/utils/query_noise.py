@@ -61,12 +61,20 @@ _TRIVIAL_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
-# Automated background observer / bridge prompts that must neither recall nor pollute drafts.
+# Automated background observer / bridge / helper prompts that must neither recall nor pollute drafts.
 _AUTOMATED_OBSERVER_PREFIXES = (
     "你是 agent observatory 的执行轨迹分析员",
     "you are an agent observatory trajectory analyst",
+    "generate a concise, specific task title",
     "【paseo-hub-v1 |",
     "[paseo-hub-v1 |",
+)
+
+SYSTEM_HELPER_PROJECTS = frozenset({"title_helper", "title-helper"})
+
+_LEADING_WRAPPER_TAG_RE = re.compile(
+    r"^(?:\s*</?(?:USER_REQUEST|SYSTEM_MESSAGE|ADDITIONAL_METADATA)\b[^>]*>\s*)+",
+    re.IGNORECASE,
 )
 
 # System-level retrieval queries (agent framework, not user intent).
@@ -117,14 +125,27 @@ _TECH_SIGNAL_RE = re.compile(
 
 
 def is_automated_observer_prompt(text: str | None) -> bool:
-    """Return True if *text* starts with a known background observer / hub system prompt."""
-    cleaned = str(text or "")
+    """Return True if *text* starts with a known background observer / hub / helper system prompt."""
+    cleaned = _LEADING_WRAPPER_TAG_RE.sub("", str(text or "").strip())
     for tag in ("<USER_REQUEST>", "</USER_REQUEST>", "<user_request>", "</user_request>"):
         cleaned = cleaned.replace(tag, "")
     cleaned = cleaned.lstrip("#*`> \t\r\n").lower()
     if not cleaned:
         return False
     return any(cleaned.startswith(p) for p in _AUTOMATED_OBSERVER_PREFIXES)
+
+
+def is_system_helper_session(
+    prompt: str | None = None,
+    *,
+    project: str | None = None,
+) -> bool:
+    """Return True if the session/prompt belongs to an internal auxiliary agent helper."""
+    if project:
+        proj_clean = str(project).strip().lower()
+        if proj_clean in SYSTEM_HELPER_PROJECTS or proj_clean.replace("-", "_") in SYSTEM_HELPER_PROJECTS:
+            return True
+    return is_automated_observer_prompt(prompt)
 
 
 def has_technical_retrieval_signal(prompt: str) -> bool:
@@ -191,8 +212,8 @@ def classify_noise_rule(prompt: str) -> NoiseReason | None:
     if any(lowered.startswith(prefix) for prefix in _COMMAND_PREFIXES):
         return NoiseReason.RULE
 
-    # 1b. System-level prompts (agent framework, not user retrieval).
-    if any(lowered.startswith(p) for p in _SYSTEM_PROMPT_PREFIXES):
+    # 1b. System-level prompts & internal auxiliary helper prompts (agent framework, not user retrieval).
+    if any(lowered.startswith(p) for p in _SYSTEM_PROMPT_PREFIXES) or is_automated_observer_prompt(stripped):
         return NoiseReason.RULE
 
     if _PYTEST_HEADER_RE.match(stripped):

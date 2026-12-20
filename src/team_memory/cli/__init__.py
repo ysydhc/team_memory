@@ -10,6 +10,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str | None]] = {
     "httpx": ("httpx", None),
     # team_memory.cli.commands.admin
     "_parse_since_to_days": ("team_memory.cli.commands.admin", "_parse_since_to_days"),
+    "cmd_cleanup_orphan_drafts": ("team_memory.cli.commands.admin", "cmd_cleanup_orphan_drafts"),
     "cmd_dream": ("team_memory.cli.commands.admin", "cmd_dream"),
     "cmd_metrics_show": ("team_memory.cli.commands.admin", "cmd_metrics_show"),
     "cmd_metrics_summary": ("team_memory.cli.commands.admin", "cmd_metrics_summary"),
@@ -194,6 +195,7 @@ __all__ = [
     "_uninstall_platform",
     "build_parser",
     "cmd_archive",
+    "cmd_cleanup_orphan_drafts",
     "cmd_config_check",
     "cmd_config_init",
     "cmd_config_set",

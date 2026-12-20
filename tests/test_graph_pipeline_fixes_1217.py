@@ -291,8 +291,9 @@ class TestHollowDraftZombieAndProbes:
 
             sess = await buf.get_session("sess-noise")
             assert sess is not None
-            assert sess["status"] == "published"
+            assert sess["status"] == "skipped"
             assert sess["refined_payload"] is None
+            sink.delete_experience.assert_awaited_once_with("exp-discarded")
             sink.draft_publish.assert_not_awaited()
 
             # Even if legacy stale hollow refined_payload exists, skip_llm must skip instead of publishing

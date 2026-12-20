@@ -94,6 +94,11 @@ def fast_screen_intent(prompt: str, *, allow_bare_path: bool = True) -> IntentRe
     if not text:
         return IntentResult.NONE
 
+    from team_memory.daemon.refinement.query_noise import is_system_helper_session
+
+    if is_system_helper_session(text):
+        return IntentResult.NONE
+
     if _PURE_URL_RE.match(text):
         return IntentResult.NONE
 

@@ -139,6 +139,11 @@ def evaluate_chatgpt_session_value(
     if not user_msgs or not asst_msgs:
         return False, 0.0, "incomplete_dialogue"
 
+    from team_memory.daemon.refinement.query_noise import is_system_helper_session
+
+    if is_system_helper_session(str(user_msgs[0].get("content") or "")) or is_system_helper_session(title):
+        return False, 0.0, "system_helper_prompt"
+
     full_text = f"{title}\n" + "\n".join(str(m.get("content") or "") for m in messages)
     total_chars = len(full_text)
     if total_chars < 300:
@@ -353,6 +358,9 @@ async def import_chatgpt_sessions(
                 existing = await buf.get_session(session_id)
                 if existing and existing.get("status") in (
                     "published",
+                    "skipped",
+                    "expired",
+                    "discarded",
                     "needs_refinement",
                     "refining",
                     "publishing",

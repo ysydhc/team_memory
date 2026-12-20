@@ -115,6 +115,7 @@ class SearchOrchestrator:
         include_archives: bool = False,
         include_promoted: bool = False,
         include_superseded: bool = False,
+        include_drafts: bool = False,
     ) -> OrchestratedSearchResult:
         """Search experiences using the enhanced search pipeline.
 
@@ -152,6 +153,7 @@ class SearchOrchestrator:
                     include_archives=include_archives,
                     include_promoted=include_promoted,
                     include_superseded=include_superseded,
+                    include_drafts=include_drafts,
                     intent_type=intent.intent_type,
                     fallback_projects=resolve_fallback_projects(
                         project,
@@ -171,10 +173,17 @@ class SearchOrchestrator:
                     duration_ms=duration_ms,
                 )
 
-                # Implicit feedback: batch-increment recall_count for unique top results
+                # Apply status-based post-processing: exclude promoted & draft unless explicitly requested
+                processed_results = self._apply_status_filter(
+                    pipeline_result.results,
+                    include_promoted=include_promoted,
+                    include_drafts=include_drafts,
+                )
+
+                # Implicit feedback: batch-increment recall_count only for post-filtered visible results
                 result_ids: list[uuid.UUID] = []
                 seen_ids: set[uuid.UUID] = set()
-                for r in pipeline_result.results:
+                for r in processed_results:
                     eid = r.get("group_id") or r.get("id")
                     if eid:
                         try:
@@ -194,11 +203,6 @@ class SearchOrchestrator:
                                 await repo.increment_recall_count(rid)
                     except Exception:
                         pass
-
-                # Apply status-based post-processing: exclude promoted, penalize draft
-                processed_results = self._apply_status_filter(
-                    pipeline_result.results, include_promoted=include_promoted
-                )
 
                 # If we got a graph summary, inject it as a synthetic top result
                 if graph_summary:
@@ -243,6 +247,7 @@ class SearchOrchestrator:
                 grouped=grouped,
                 top_k_children=top_k_children,
                 project=project,
+                include_drafts=include_drafts,
             )
             duration_ms = int((time.monotonic() - search_start) * 1000)
             io_logger.log_internal(
@@ -255,7 +260,11 @@ class SearchOrchestrator:
                 duration_ms=duration_ms,
             )
             # Apply status-based post-processing to legacy results
-            processed_legacy = self._apply_status_filter(results, include_promoted=include_promoted)
+            processed_legacy = self._apply_status_filter(
+                results,
+                include_promoted=include_promoted,
+                include_drafts=include_drafts,
+            )
 
             # If we got a graph summary, inject it as a synthetic top result
             if graph_summary:
@@ -285,11 +294,13 @@ class SearchOrchestrator:
         self,
         results: list[dict],
         include_promoted: bool = False,
+        include_drafts: bool = False,
     ) -> list[dict]:
         """Post-process search results based on exp_status.
 
         - Promoted experiences are excluded unless include_promoted=True.
-        - Draft experiences have their score multiplied by _DRAFT_SCORE_MULTIPLIER.
+        - Draft experiences are excluded unless include_drafts=True (when included,
+          their score is multiplied by _DRAFT_SCORE_MULTIPLIER).
         """
         from team_memory.services.search.search_pipeline import _apply_bi_temporal_annotations
 
@@ -299,9 +310,12 @@ class SearchOrchestrator:
             # Exclude promoted unless explicitly requested
             if status == "promoted" and not include_promoted:
                 continue
-            # Penalize draft scores
-            if status == "draft" and "score" in r:
-                r = {**r, "score": round(r["score"] * self._DRAFT_SCORE_MULTIPLIER, 4)}
+            # Exclude draft by default; penalize score only when explicitly requested
+            if status == "draft":
+                if not include_drafts:
+                    continue
+                if "score" in r:
+                    r = {**r, "score": round(r["score"] * self._DRAFT_SCORE_MULTIPLIER, 4)}
             filtered.append(dict(r))
         return _apply_bi_temporal_annotations(filtered)
 
@@ -317,9 +331,11 @@ class SearchOrchestrator:
         grouped: bool = False,
         top_k_children: int = 3,
         project: str | None = None,
+        include_drafts: bool = False,
     ) -> list[dict]:
         """Legacy search (vector with FTS fallback, no pipeline)."""
         repo = ExperienceRepository(session)
+        extra_kw: dict = {"include_drafts": True} if include_drafts else {}
 
         try:
             query_embedding = await self._embedding.encode_single(query)
@@ -330,6 +346,7 @@ class SearchOrchestrator:
                 tags=tags,
                 project=project,
                 current_user=user_name,
+                **extra_kw,
             )
         except Exception as e:
             logger.warning("Vector search failed, falling back to FTS: %s", str(e))
@@ -339,6 +356,7 @@ class SearchOrchestrator:
                 tags=tags,
                 project=project,
                 current_user=user_name,
+                **extra_kw,
             )
 
         return results

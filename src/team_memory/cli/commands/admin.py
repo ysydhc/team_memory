@@ -339,3 +339,49 @@ def cmd_dream(args: argparse.Namespace) -> None:
 
     if not result.get("success", True):
         sys.exit(1)
+
+
+def cmd_cleanup_orphan_drafts(args: argparse.Namespace) -> None:
+    """Preview (--dry-run) or idempotently soft-delete empty-solution orphan drafts in PG."""
+    import asyncio
+
+    from team_memory.config import load_settings
+    from team_memory.services.maintenance.janitor.orchestrator import MemoryJanitor
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    older_than_minutes = int(getattr(args, "older_than_minutes", 120))
+    project = getattr(args, "project", None) or None
+    sample_limit = int(getattr(args, "sample_limit", 10) or 10)
+    as_json = bool(getattr(args, "json", False))
+
+    settings = load_settings()
+    janitor = MemoryJanitor(db_url=str(settings.database.url), config=getattr(settings, "janitor", None))
+    result = asyncio.run(
+        janitor.cleanup_orphan_drafts(
+            older_than_minutes=older_than_minutes,
+            project=project,
+            dry_run=dry_run,
+            sample_limit=sample_limit,
+        )
+    )
+
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    mode_label = "DRY-RUN (read-only preview)" if dry_run else "LIVE (soft-delete)"
+    print(f"=== TeamMemory Orphan Draft Cleanup [{mode_label}] ===")
+    print(
+        f"Filter:   exp_status='draft', empty solution, "
+        f"older_than_minutes={older_than_minutes}, project={project or 'all'}"
+    )
+    print(f"Matched:  {result['matched_count']}")
+    print(f"Deleted:  {result['soft_deleted_count']}")
+    samples = result.get("samples") or []
+    if samples:
+        print("\nTop Samples:")
+        for idx, item in enumerate(samples, start=1):
+            print(
+                f"  [{idx}] {item['id'][:8]} | project={item['project']} | "
+                f"recall={item['recall_count']} | {item['title']}"
+            )

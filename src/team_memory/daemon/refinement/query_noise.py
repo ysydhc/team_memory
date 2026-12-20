@@ -20,17 +20,21 @@ from team_memory.utils.query_noise import (
     _TECH_SIGNAL_RE,
     _TEST_COMMAND_PATTERN,
     _TRIVIAL_PATTERNS,
+    SYSTEM_HELPER_PROJECTS,
     NoiseReason,
     classify_noise_rule,
     has_technical_retrieval_signal,
     is_automated_observer_prompt,
+    is_system_helper_session,
 )
 
 __all__ = [
+    "SYSTEM_HELPER_PROJECTS",
     "NoiseReason",
     "classify_noise_rule",
     "has_technical_retrieval_signal",
     "is_automated_observer_prompt",
+    "is_system_helper_session",
     "_BARE_PROJECT_OR_TICKET_RE",
     "_COMMAND_PREFIXES",
     "_DEICTIC_FOLLOWUP_RE",

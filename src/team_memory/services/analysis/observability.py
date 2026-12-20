@@ -548,8 +548,15 @@ def evaluate_quality_probes(probes: dict[str, Any]) -> tuple[str, list[dict[str,
         reasons.append(msg)
         alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
 
+    orphan_drafts = int(probes.get("orphan_drafts_2h", 0) or 0)
+    if orphan_drafts > 0:
+        status = _worst_status(status, "yellow")
+        msg = f"孤儿草稿堆积: {orphan_drafts} 条超2h未发布且solution为空的 draft"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
     probes["status"] = status
-    probes["reason"] = "；".join(reasons) if reasons else "5项数据不变式全部通过"
+    probes["reason"] = "；".join(reasons) if reasons else "6项数据不变式全部通过"
     return status, alerts
 
 
@@ -561,6 +568,7 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
         "counter_drift_exps": 0,
         "hollow_cards_7d": 0,
         "noise_leakage_7d": 0,
+        "orphan_drafts_2h": 0,
         "samples": {},
     }
 
@@ -737,6 +745,51 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
     except Exception as exc:
         logger.debug("Probe noise_leakage failed: %s", exc)
 
+    # Probe 6: Stale orphan drafts (>2h unpublished with empty solution)
+    try:
+        two_hours_ago = seven_days_ago + timedelta(days=7) - timedelta(hours=2)
+        orphan_cnt_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT COUNT(*)
+                    FROM experiences
+                    WHERE is_deleted = false
+                      AND exp_status = 'draft'
+                      AND created_at <= :two_hours_ago
+                      AND char_length(trim(COALESCE(solution, ''))) = 0
+                    """
+                ),
+                {"two_hours_ago": two_hours_ago},
+            )
+        ).fetchone()
+        probes["orphan_drafts_2h"] = int(orphan_cnt_row[0] or 0) if orphan_cnt_row else 0
+        if probes["orphan_drafts_2h"] > 0:
+            orphan_samples = (
+                await session.execute(
+                    sa_text(
+                        """
+                        SELECT id::text, project, COALESCE(title, '')
+                        FROM experiences
+                        WHERE is_deleted = false
+                          AND exp_status = 'draft'
+                          AND created_at <= :two_hours_ago
+                          AND char_length(trim(COALESCE(solution, ''))) = 0
+                        ORDER BY created_at DESC
+                        LIMIT 3
+                        """
+                    ),
+                    {"two_hours_ago": two_hours_ago},
+                )
+            ).fetchall()
+            if orphan_samples:
+                probes["samples"]["orphan_drafts_2h"] = [
+                    {"experience_id": r[0][:8], "project": str(r[1] or ""), "title": str(r[2] or "")[:60]}
+                    for r in orphan_samples
+                ]
+    except Exception as exc:
+        logger.debug("Probe orphan_drafts_2h failed: %s", exc)
+
     return probes
 
 
@@ -875,12 +928,13 @@ async def get_observability_overview(
                         write_buckets[dk][field_name] = int(cnt)
                         write_buckets[dk]["total"] += int(cnt)
 
-            # 2. Vector coverage
+            # 2. Vector coverage (published/promoted experiences only; exclude unrefined drafts)
             cov_row = (
                 await session.execute(
                     sa_text(
                         "SELECT COUNT(*) AS total, COUNT(embedding) AS embedded "
-                        "FROM experiences WHERE is_deleted = false"
+                        "FROM experiences "
+                        "WHERE is_deleted = false AND exp_status IN ('published', 'promoted')"
                     )
                 )
             ).fetchone()
@@ -1390,7 +1444,7 @@ def format_ops_digest(
     qp = overview.get("quality_probes") or {}
     if qp:
         qp_status = qp.get("status", "green")
-        qp_reason = qp.get("reason", "5项数据不变式全部通过")
+        qp_reason = qp.get("reason", "6项数据不变式全部通过")
         lines.append(f"质检: {_LAMP_ICON.get(qp_status, '⚪')} {qp_reason}")
 
     if alerts:

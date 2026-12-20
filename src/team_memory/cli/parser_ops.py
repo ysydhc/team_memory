@@ -34,6 +34,7 @@ _DAEMON_MOD = "team_memory.cli.commands.daemon"
 _DIGEST_MOD = "team_memory.cli.commands.digest"
 _EVAL_MOD = "team_memory.cli.commands.eval"
 
+cmd_cleanup_orphan_drafts = _lazy_cmd(_ADMIN_MOD, "cmd_cleanup_orphan_drafts")
 cmd_dream = _lazy_cmd(_ADMIN_MOD, "cmd_dream")
 cmd_status = _lazy_cmd(_ADMIN_MOD, "cmd_status")
 cmd_daemon_install = _lazy_cmd(_DAEMON_MOD, "cmd_daemon_install")
@@ -487,3 +488,37 @@ def register_ops_subparsers(sub: argparse._SubParsersAction) -> None:
         help="Output JSON file path (prints to stdout if omitted)",
     )
     p_ds.set_defaults(func=cmd_digest_source)
+
+    # ── cleanup-orphan-drafts ───────────────────────────────────
+    p_cod = sub.add_parser(
+        "cleanup-orphan-drafts",
+        help="Idempotently soft-delete (or --dry-run preview) empty-solution orphan drafts in PG",
+    )
+    p_cod.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Read-only preview of matching orphan drafts without modifying PostgreSQL",
+    )
+    p_cod.add_argument(
+        "--older-than-minutes",
+        type=int,
+        default=120,
+        help="Minimum age in minutes before an empty-solution draft is treated as orphaned (0 = all, default: 120)",
+    )
+    p_cod.add_argument(
+        "--project",
+        default=None,
+        help="Optional project filter",
+    )
+    p_cod.add_argument(
+        "--sample-limit",
+        type=int,
+        default=10,
+        help="Number of sample orphan rows to display (default: 10)",
+    )
+    p_cod.add_argument(
+        "--json",
+        action="store_true",
+        help="Output machine-readable JSON result",
+    )
+    p_cod.set_defaults(func=cmd_cleanup_orphan_drafts)
