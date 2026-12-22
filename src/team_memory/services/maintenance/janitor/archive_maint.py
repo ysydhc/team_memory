@@ -39,7 +39,7 @@ class JanitorArchiveMixin:
         purge_cutoff = now - timedelta(days=draft_purge_days)
 
         async with self._session() as session:
-            arch_query = select(Archive)
+            arch_query = select(Archive).where(Archive.status != "deleted")
             if project:
                 arch_query = arch_query.where(Archive.project == project)
             arch_result = await session.execute(arch_query)

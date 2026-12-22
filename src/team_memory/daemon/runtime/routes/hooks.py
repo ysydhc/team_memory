@@ -772,6 +772,7 @@ async def hook_session_end(request: Request) -> dict[str, Any]:
 async def hook_archive(request: Request) -> dict[str, Any]:
     """Unified archive hook endpoint: experience refinement + L0/L1/L2 session archive."""
     from team_memory.daemon.refinement.session_archiver import process_session_archive
+    from team_memory.utils.query_noise import is_automated_observer_prompt, is_system_helper_session
 
     app = request.app
     raw = await request.json()
@@ -779,6 +780,46 @@ async def hook_archive(request: Request) -> dict[str, Any]:
     if capture:
         await capture.capture("/hooks/archive", raw, source=_detect_source(raw))
     payload = ArchiveHookPayload.model_validate(raw)
+
+    # Shield automated observer / PASEO-HUB / scheduled inspection sessions before queueing or dedup
+    observer_hit = is_system_helper_session(payload.title, project=payload.project)
+    if not observer_hit and payload.messages:
+        for msg in payload.messages:
+            if isinstance(msg, dict) and str(msg.get("role") or "user").strip().lower() == "user":
+                msg_text = str(msg.get("content") or msg.get("text") or "")
+                if is_automated_observer_prompt(msg_text):
+                    observer_hit = True
+                    break
+    if not observer_hit and not payload.messages and payload.conversation_id:
+        buf = getattr(app.state, "buf", None)
+        if buf is not None and hasattr(buf, "get_user_messages"):
+            src_prefix = (payload.source or "paseo").strip().lower() or "paseo"
+            cand_ids = [payload.conversation_id]
+            if not payload.conversation_id.startswith(f"{src_prefix}-"):
+                cand_ids.append(f"{src_prefix}-{payload.conversation_id}")
+            for cid in cand_ids:
+                try:
+                    buffered_users = await buf.get_user_messages(cid)
+                    if isinstance(buffered_users, list) and any(
+                        is_automated_observer_prompt(str(u)) for u in buffered_users
+                    ):
+                        observer_hit = True
+                        break
+                except Exception:
+                    continue
+
+    if observer_hit:
+        logger.info(
+            "[ARCHIVE] hook_archive → conversation=%s status=ignored_observer exp_queued=False arch_queued=False",
+            payload.conversation_id[:8] if payload.conversation_id else "?",
+        )
+        return {
+            "status": "ignored_observer",
+            "reason": "automated_observer_session",
+            "conversation_id": payload.conversation_id,
+            "experience_queued": False,
+            "archive_queued": False,
+        }
 
     bg_tasks: set[Any] | None = getattr(app.state, "archive_tasks", None)
     if bg_tasks is None:

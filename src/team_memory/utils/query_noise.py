@@ -66,8 +66,12 @@ _AUTOMATED_OBSERVER_PREFIXES = (
     "你是 agent observatory 的执行轨迹分析员",
     "you are an agent observatory trajectory analyst",
     "generate a concise, specific task title",
-    "【paseo-hub-v1 |",
-    "[paseo-hub-v1 |",
+    "【paseo-hub-v",
+    "[paseo-hub-v",
+    "观测台分析 ·",
+    "【巡检归档】",
+    "执行 teammemory 每日工作日巡检",
+    "执行日常自动化研发驾驶舱晨报",
 )
 
 SYSTEM_HELPER_PROJECTS = frozenset({"title_helper", "title-helper"})

@@ -97,17 +97,28 @@ def _get_db_url() -> str:
 def _resolve_project(project: str | None) -> str:
     """Resolve project from request > env > config default.
 
-    Delegates to utils.project.resolve_project but falls back to the
-    module-level _settings when AppContext is not yet bootstrapped.
+    Rejects malformed project identifiers (e.g. '[') and safely falls back to
+    configured default project so invalid slugs can never enter storage.
     """
+    from team_memory.project_resolver import is_valid_project_name
+
     if project and project.strip():
-        return project.strip()
+        candidate = project.strip()
+        if is_valid_project_name(candidate):
+            return candidate
+        logger.warning("Ignoring invalid project parameter %r; falling back to default", project)
+
     env_project = (os.environ.get("TEAM_MEMORY_PROJECT") or "").strip()
-    if env_project:
+    if env_project and is_valid_project_name(env_project):
         return env_project
-    settings = _settings or get_context().settings
-    default_project = (settings.default_project or "").strip()
-    return default_project or "default"
+    try:
+        settings = _settings or get_context().settings
+        default_project = (settings.default_project or "").strip()
+        if default_project and is_valid_project_name(default_project):
+            return default_project
+    except RuntimeError:
+        pass
+    return "default"
 
 
 # ============================================================

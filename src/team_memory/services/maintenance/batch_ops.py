@@ -62,7 +62,10 @@ class BatchOpsService:
     async def list_archives_missing_embedding(self, limit: int = 50, cursor_id: str | None = None) -> list[dict]:
         """Return archives with embedding IS NULL."""
         async with get_session(self._db_url) as session:
-            sql = "SELECT id, title, overview, solution_doc, project, created_at FROM archives WHERE embedding IS NULL"
+            sql = (
+                "SELECT id, title, overview, solution_doc, project, created_at "
+                "FROM archives WHERE embedding IS NULL AND COALESCE(status, 'draft') != 'deleted'"
+            )
             params: dict = {"limit": limit}
             if cursor_id is not None:
                 sql += " AND id > CAST(:cursor AS uuid)"

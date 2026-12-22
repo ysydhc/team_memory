@@ -172,12 +172,15 @@ class SqliteMaintenanceSettings:
     metrics_retention_days: int = 7
     tool_observations_retention_days: int = 14
     finished_sessions_retention_days: int = 30
+    terminal_payload_retention_hours: int = 72
+    empty_active_retention_hours: int = 24
     failed_ops_retention_days: int = 7
     capture_retention_days: int = 7
     capture_max_rows_per_endpoint: int = 100
     capture_max_str_len: int = 2000
     vacuum_interval_days: int = 7
     vacuum_freelist_ratio: float = 0.25
+    vacuum_min_free_bytes: int = 4 * 1024 * 1024
 
 
 @dataclass

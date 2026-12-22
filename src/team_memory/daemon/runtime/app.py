@@ -507,12 +507,15 @@ def create_app(config: DaemonConfig | None = None) -> FastAPI:
             metrics_retention_days=getattr(sqlite_maint_cfg, "metrics_retention_days", 7),
             tool_observations_retention_days=getattr(sqlite_maint_cfg, "tool_observations_retention_days", 14),
             finished_sessions_retention_days=getattr(sqlite_maint_cfg, "finished_sessions_retention_days", 30),
+            terminal_payload_retention_hours=getattr(sqlite_maint_cfg, "terminal_payload_retention_hours", 72),
+            empty_active_retention_hours=getattr(sqlite_maint_cfg, "empty_active_retention_hours", 24),
             failed_ops_retention_days=getattr(sqlite_maint_cfg, "failed_ops_retention_days", 7),
             capture_retention_days=getattr(sqlite_maint_cfg, "capture_retention_days", 7),
             capture_max_rows_per_endpoint=getattr(sqlite_maint_cfg, "capture_max_rows_per_endpoint", 100),
             capture_max_str_len=getattr(sqlite_maint_cfg, "capture_max_str_len", 2000),
             vacuum_interval_days=getattr(sqlite_maint_cfg, "vacuum_interval_days", 7),
             vacuum_freelist_ratio=getattr(sqlite_maint_cfg, "vacuum_freelist_ratio", 0.25),
+            vacuum_min_free_bytes=getattr(sqlite_maint_cfg, "vacuum_min_free_bytes", 4 * 1024 * 1024),
         )
         sqlite_maint_worker = SqliteMaintenanceWorker(
             db_path=db_path,
@@ -723,7 +726,7 @@ def create_app(config: DaemonConfig | None = None) -> FastAPI:
             arena_task_obj.cancel()
             try:
                 await asyncio.wait_for(arena_task_obj, timeout=10.0)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
                 pass
 
         watcher_task = getattr(application.state, "watcher_task", None)

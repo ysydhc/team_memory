@@ -279,7 +279,9 @@ async def _inspect_postgres_knowledge(
                 )
                 result["knowledge_graph"]["entity_relations"] = int(rel_cnt or 0)
             if "archives" in tables:
-                arch_cnt = await conn.fetchval("SELECT count(*) FROM archives")
+                arch_cnt = await conn.fetchval(
+                    "SELECT count(*) FROM archives WHERE COALESCE(status, 'draft') != 'deleted'"
+                )
                 result["archives_total"] = int(arch_cnt or 0)
             if "background_tasks" in tables:
                 bg_cnt = await conn.fetchval(

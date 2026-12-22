@@ -200,7 +200,9 @@ def resolve_archive_project(
 ) -> str:
     """Resolve canonical TM project name even when a worktree directory was deleted."""
     if explicit_project and explicit_project.strip() and explicit_project.strip() != "default":
-        return canonicalize_project_name(explicit_project.strip()) or explicit_project.strip()
+        canon_explicit = canonicalize_project_name(explicit_project.strip())
+        if canon_explicit and canon_explicit not in ("*", "all"):
+            return canon_explicit
 
     candidate_roots: list[str] = []
     worktree_fallbacks: list[str] = []
@@ -560,6 +562,22 @@ async def process_session_archive(
         messages = normalize_archive_messages(buffered_msgs)
     if not tool_obs:
         tool_obs = normalize_tool_observations(await buf.get_tool_observations(base_session_id))
+
+    from team_memory.utils.query_noise import is_automated_observer_prompt, is_system_helper_session
+
+    if is_system_helper_session(title, project=str(input_data.get("project") or "")) or any(
+        is_automated_observer_prompt(str(m.get("content") or ""))
+        for m in messages
+        if m.get("role") == "user"
+    ):
+        return {
+            "status": "ignored_observer",
+            "reason": "automated_observer_session",
+            "scope_ref": scope_ref,
+            "session_id": base_session_id,
+            "experience_queued": False,
+            "archive_queued": False,
+        }
 
     content_hash = compute_session_content_hash(messages, tool_obs)
     existing_record = await buf.get_archive_record(scope_ref)

@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, case, delete, desc, func, literal, or_, select, update
+from sqlalchemy import and_, case, delete, desc, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,7 +29,11 @@ UNBOUNDED_QUERY_LIMIT = 1000
 
 def _project_value(project: str | None) -> str:
     if project and project.strip():
+        from team_memory.project_resolver import is_valid_project_name
+
         value = project.strip()
+        if not is_valid_project_name(value):
+            return "default"
         alias_map = {
             "team-memory": "team_memory",
             "team_doc": "team_memory",
@@ -45,7 +49,9 @@ def _archive_visible_to_viewer(
     *,
     viewer_role: str | None = None,
 ) -> bool:
-    """Same rules as search_archives WHERE clause; admin sees everything."""
+    """Same rules as search_archives WHERE clause; admin sees everything except soft-deleted."""
+    if archive.status == "deleted":
+        return False
     if viewer_role == "admin":
         return True
     if viewer_name:
@@ -292,7 +298,10 @@ class ArchiveRepository:
                     Archive.project == proj,
                 )
             )
-            visibility_cond = or_(Archive.created_by == current_user, pub_cond)
+            visibility_cond = and_(
+                Archive.status != "deleted",
+                or_(Archive.created_by == current_user, pub_cond),
+            )
         elif is_wildcard_project:
             visibility_cond = Archive.status == "published"
         else:
@@ -402,10 +411,11 @@ class ArchiveRepository:
             .having(func.bool_and(Experience.exp_status == "published"))
         )
 
-        # Bulk update: published if all linked are published, else draft
+        # Bulk update: published if all linked are published, else draft (never revive deleted)
         await self._session.execute(
             update(Archive)
             .where(Archive.id.in_(archive_ids_q))
+            .where(Archive.status != "deleted")
             .values(
                 status=case(
                     (Archive.id.in_(all_published_q), "published"),
@@ -521,14 +531,17 @@ class ArchiveRepository:
         """
         proj = _project_value(project)
         if viewer_role == "admin":
-            # Admin sees all archives
-            base_where = literal(True)
+            # Admin sees all non-deleted archives
+            base_where = Archive.status != "deleted"
         elif viewer_name:
-            base_where = or_(
-                Archive.created_by == viewer_name,
-                and_(
-                    Archive.status == "published",
-                    Archive.project == proj,
+            base_where = and_(
+                Archive.status != "deleted",
+                or_(
+                    Archive.created_by == viewer_name,
+                    and_(
+                        Archive.status == "published",
+                        Archive.project == proj,
+                    ),
                 ),
             )
         else:

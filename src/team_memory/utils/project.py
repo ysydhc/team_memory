@@ -16,18 +16,38 @@ def normalize_project_name(project: str | None) -> str:
     first so that every write path produces a single stable form regardless of
     whether the caller sent "mobile-sdk-android", a full path, or "MySampleApp".
     Alias resolution runs on the canonical slug.
+    Invalid project tokens (e.g. "[", punctuation) return "" so callers safely fall back.
     """
-    if not project:
+    if not project or not isinstance(project, str):
         return ""
+    stripped = project.strip()
+    if not stripped:
+        return ""
+    if stripped == "*":
+        return "*"
+    if stripped.lower() == "all":
+        return "all"
     try:
-        from team_memory.project_resolver import canonicalize_project_name, resolve_alias
+        from team_memory.project_resolver import (
+            canonicalize_project_name,
+            is_valid_project_name,
+            resolve_alias,
+        )
         from team_memory.storage.tenant_context import get_active_tenant_id
 
-        canonical = canonicalize_project_name(project)
-        return resolve_alias(canonical, tenant_id=get_active_tenant_id())
+        if not is_valid_project_name(stripped):
+            return ""
+        canonical = canonicalize_project_name(stripped)
+        if not canonical:
+            return ""
+        resolved = resolve_alias(canonical, tenant_id=get_active_tenant_id())
+        return resolved if is_valid_project_name(resolved) else ""
     except ImportError:
-        # Fallback when project_resolver is unavailable: minimal canonicalization.
-        value = project.strip().lower().replace("-", "_")
+        import re
+
+        value = stripped.lower().replace("-", "_")
+        if not re.match(r"^[a-z0-9_][a-z0-9_-]*$", value):
+            return ""
         alias_map = {"team_memory_project": "team_memory"}
         return alias_map.get(value, value)
 

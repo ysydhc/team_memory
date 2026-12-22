@@ -52,6 +52,28 @@ _BUILTIN_SHORTHAND_ALIASES: dict[str, list[str]] = {
     "team_memory": ["tm", "team_memory", "team-memory", "team_doc", "tm-cli", "tm-daemon"],
 }
 
+_VALID_PROJECT_START_RE = re.compile(r"^[a-zA-Z0-9_]")
+_VALID_CANONICAL_PROJECT_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]*$")
+_INVALID_PROJECT_CHARS = frozenset("[]{}()=<>|;,'\"`")
+
+
+def is_valid_project_name(name: str | None) -> bool:
+    """Return True if *name* is a valid project identifier or wildcard ('*' / 'all')."""
+    if not name or not isinstance(name, str):
+        return False
+    raw = name.strip()
+    if not raw:
+        return False
+    if raw == "*" or raw.lower() == "all":
+        return True
+    leaf = raw
+    for sep in ("/", "\\"):
+        if sep in leaf:
+            leaf = leaf.rsplit(sep, 1)[-1].strip()
+    if not leaf or not _VALID_PROJECT_START_RE.match(leaf):
+        return False
+    return not any(ch in leaf for ch in _INVALID_PROJECT_CHARS)
+
 
 def _normalize_aliases_spec(raw: Any) -> dict[str, list[str]]:
     """Normalize a project_aliases mapping into ``{canonical: [alias, ...]}``.
@@ -189,8 +211,13 @@ def resolve_alias(project: str, tenant_id: Any | None = None) -> str:
     """
     if not project:
         return project
-    proj_lower = project.lower()
-    proj_norm = canonicalize_project_name(project)
+    stripped = project.strip()
+    if stripped == "*" or stripped.lower() == "all":
+        return stripped
+    if not is_valid_project_name(stripped):
+        return ""
+    proj_lower = stripped.lower()
+    proj_norm = canonicalize_project_name(stripped)
 
     # 1. Tenant-scoped alias table (highest priority, strictly isolated)
     if tenant_id is not None:
@@ -379,6 +406,12 @@ def canonicalize_project_name(name: str) -> str:
     value = (name or "").strip()
     if not value:
         return ""
+    if value == "*":
+        return "*"
+    if value.lower() == "all":
+        return "all"
+    if not is_valid_project_name(value):
+        return ""
     # 1. basename for path-like names
     for sep in ("/", "\\"):
         if sep in value:
@@ -387,6 +420,8 @@ def canonicalize_project_name(name: str) -> str:
     value = value.lower()
     value = re.sub(r"[-.\s]+", "_", value)
     value = re.sub(r"_+", "_", value).strip("_")
+    if not value or not _VALID_CANONICAL_PROJECT_RE.match(value):
+        return ""
     return value
 
 

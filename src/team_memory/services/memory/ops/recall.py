@@ -122,7 +122,7 @@ def _infer_recall_project(
     tags: list[str] | None = None,
 ) -> str:
     """Infer target project when MCP server defaulted to 'team_memory' or 'default'."""
-    if explicit_project and explicit_project.strip():
+    if explicit_project and explicit_project.strip() and normalize_project_name(explicit_project):
         return resolved_project
     if resolved_project not in ("default", "team_memory", ""):
         return resolved_project

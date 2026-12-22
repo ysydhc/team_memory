@@ -46,10 +46,18 @@ def resolve_fallback_projects(
     if project in (None, "", "*", "all") or source not in ("mcp", "hook", "cli"):
         return None
 
-    from team_memory.project_resolver import canonicalize_project_name, resolve_alias
+    from team_memory.project_resolver import (
+        canonicalize_project_name,
+        is_valid_project_name,
+        resolve_alias,
+    )
 
+    if not is_valid_project_name(project):
+        return None
     resolved_proj = resolve_alias(project) or project
-    canon_proj = canonicalize_project_name(resolved_proj) or resolved_proj.strip()
+    canon_proj = canonicalize_project_name(resolved_proj)
+    if not canon_proj:
+        return None
     fallbacks: list[str] = []
 
     sibling_map = getattr(search_config, "sibling_projects", None)
@@ -60,7 +68,7 @@ def resolve_fallback_projects(
                 raw_sibs = [raw_sibs]
             for sib in raw_sibs or []:
                 sib_resolved = resolve_alias(str(sib)) or str(sib)
-                sib_canon = canonicalize_project_name(sib_resolved) or sib_resolved.strip()
+                sib_canon = canonicalize_project_name(sib_resolved)
                 if sib_canon and sib_canon != canon_proj and sib_canon not in fallbacks:
                     fallbacks.append(sib_canon)
 

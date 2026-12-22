@@ -145,7 +145,12 @@ def render_status_plain(snapshot: dict[str, Any], watch_meta: dict[str, Any] | N
     needs_n = by_st.get("needs_refinement", 0)
     refining_n = by_st.get("refining", 0) + by_st.get("publishing", 0)
     done_n = by_st.get("published", 0) + by_st.get("refined", 0)
-    skip_n = by_st.get("skipped", 0) + by_st.get("empty", 0)
+    skip_n = (
+        by_st.get("skipped", 0)
+        + by_st.get("empty", 0)
+        + by_st.get("expired", 0)
+        + by_st.get("discarded", 0)
+    )
     pq = loc.get("pending_queue") or {}
 
     lines.append("┌─ 3. 本地精炼管线漏斗 (Refinement Pipeline Funnel — SQLite) ───────────────────")
@@ -158,11 +163,17 @@ def render_status_plain(snapshot: dict[str, Any], watch_meta: dict[str, Any] | N
     )
     wal_mb = loc.get("wal_size_mb", 0.0)
     cap_mb = loc.get("capture_db_size_mb", 0.0)
+    main_mb = loc.get("db_main_size_mb", loc.get("db_size_mb", 0.0))
+    total_mb = (
+        loc["total_sqlite_size_mb"]
+        if "total_sqlite_size_mb" in loc
+        else (loc.get("db_size_mb", 0.0) + cap_mb)
+    )
     lines.append(
         f"│ Buffer Stats:    Messages={loc.get('total_messages', 0)} | "
         f"Tool Observations={loc.get('total_tool_observations', 0)} | "
         f"Metrics={loc.get('total_metrics', 0)} | "
-        f"SQLite={loc.get('db_size_mb', 0.0):.2f} MB (wal={wal_mb:.2f} MB, capture={cap_mb:.2f} MB)"
+        f"SQLite={total_mb:.2f} MB (main={main_mb:.2f} MB, wal+shm={wal_mb:.2f} MB, capture={cap_mb:.2f} MB)"
     )
     pq_warn = pq.get("failed", 0) > 0 or pq.get("retrying", 0) > 0
     pq_retry_only = pq.get("retrying", 0) > 0 and pq.get("failed", 0) == 0

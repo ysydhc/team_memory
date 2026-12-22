@@ -555,8 +555,15 @@ def evaluate_quality_probes(probes: dict[str, Any]) -> tuple[str, list[dict[str,
         reasons.append(msg)
         alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
 
+    invalid_proj = int(probes.get("invalid_project_records", 0) or 0)
+    if invalid_proj > 0:
+        status = _worst_status(status, "yellow")
+        msg = f"非法项目名污染: {invalid_proj} 条经验/归档记录 project 非法"
+        reasons.append(msg)
+        alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
     probes["status"] = status
-    probes["reason"] = "；".join(reasons) if reasons else "6项数据不变式全部通过"
+    probes["reason"] = "；".join(reasons) if reasons else "7项数据不变式全部通过"
     return status, alerts
 
 
@@ -569,6 +576,7 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
         "hollow_cards_7d": 0,
         "noise_leakage_7d": 0,
         "orphan_drafts_2h": 0,
+        "invalid_project_records": 0,
         "samples": {},
     }
 
@@ -790,6 +798,74 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
     except Exception as exc:
         logger.debug("Probe orphan_drafts_2h failed: %s", exc)
 
+    # Probe 7: Invalid project identifiers in experiences / archives (e.g. project='[')
+    try:
+        inv_cnt_row = (
+            await session.execute(
+                sa_text(
+                    """
+                    SELECT (
+                        SELECT COUNT(*)
+                        FROM experiences
+                        WHERE is_deleted = false
+                          AND (
+                              project IS NULL
+                              OR trim(project) = ''
+                              OR project !~ '^[a-zA-Z0-9_*]'
+                          )
+                    ) + (
+                        SELECT COUNT(*)
+                        FROM archives
+                        WHERE COALESCE(status, 'draft') != 'deleted'
+                          AND (
+                              project IS NULL
+                              OR trim(project) = ''
+                              OR project !~ '^[a-zA-Z0-9_*]'
+                          )
+                    )
+                    """
+                )
+            )
+        ).fetchone()
+        probes["invalid_project_records"] = int(inv_cnt_row[0] or 0) if inv_cnt_row else 0
+        if probes["invalid_project_records"] > 0:
+            inv_samples = (
+                await session.execute(
+                    sa_text(
+                        """
+                        SELECT tbl, id_str, proj, ttl
+                        FROM (
+                            SELECT 'experiences' AS tbl, id::text AS id_str,
+                                   COALESCE(project, '') AS proj, COALESCE(title, '') AS ttl, created_at
+                            FROM experiences
+                            WHERE is_deleted = false
+                              AND (project IS NULL OR trim(project) = '' OR project !~ '^[a-zA-Z0-9_*]')
+                            UNION ALL
+                            SELECT 'archives' AS tbl, id::text AS id_str,
+                                   COALESCE(project, '') AS proj, COALESCE(title, '') AS ttl, created_at
+                            FROM archives
+                            WHERE COALESCE(status, 'draft') != 'deleted'
+                              AND (project IS NULL OR trim(project) = '' OR project !~ '^[a-zA-Z0-9_*]')
+                        ) u
+                        ORDER BY created_at DESC
+                        LIMIT 3
+                        """
+                    )
+                )
+            ).fetchall()
+            if inv_samples:
+                probes["samples"]["invalid_project_records"] = [
+                    {
+                        "table": str(r[0]),
+                        "record_id": str(r[1])[:8],
+                        "project": str(r[2] or ""),
+                        "title": str(r[3] or "")[:60],
+                    }
+                    for r in inv_samples
+                ]
+    except Exception as exc:
+        logger.debug("Probe invalid_project_records failed: %s", exc)
+
     return probes
 
 
@@ -909,7 +985,7 @@ async def get_observability_overview(
             for table, field_name, extra_where in (
                 ("experiences", "experiences", "AND is_deleted = false"),
                 ("personal_memories", "personal_memories", ""),
-                ("archives", "archives", ""),
+                ("archives", "archives", "AND COALESCE(status, 'draft') != 'deleted'"),
             ):
                 rows = (
                     await session.execute(
@@ -1444,7 +1520,7 @@ def format_ops_digest(
     qp = overview.get("quality_probes") or {}
     if qp:
         qp_status = qp.get("status", "green")
-        qp_reason = qp.get("reason", "6项数据不变式全部通过")
+        qp_reason = qp.get("reason", "7项数据不变式全部通过")
         lines.append(f"质检: {_LAMP_ICON.get(qp_status, '⚪')} {qp_reason}")
 
     if alerts:

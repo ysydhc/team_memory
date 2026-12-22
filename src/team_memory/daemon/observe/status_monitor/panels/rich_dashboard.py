@@ -179,7 +179,12 @@ def build_rich_renderable(snapshot: dict[str, Any], watch_meta: dict[str, Any] |
     needs_n = by_st.get("needs_refinement", 0)
     refining_n = by_st.get("refining", 0) + by_st.get("publishing", 0)
     done_n = by_st.get("published", 0) + by_st.get("refined", 0)
-    skip_n = by_st.get("skipped", 0) + by_st.get("empty", 0)
+    skip_n = (
+        by_st.get("skipped", 0)
+        + by_st.get("empty", 0)
+        + by_st.get("expired", 0)
+        + by_st.get("discarded", 0)
+    )
     pq = loc.get("pending_queue") or {}
 
     funnel_summary = Text()
@@ -196,11 +201,17 @@ def build_rich_renderable(snapshot: dict[str, Any], watch_meta: dict[str, Any] |
     funnel_summary.append(f"(Skipped: {skip_n})\n", style="dim")
     wal_mb = loc.get("wal_size_mb", 0.0)
     cap_mb = loc.get("capture_db_size_mb", 0.0)
+    main_mb = loc.get("db_main_size_mb", loc.get("db_size_mb", 0.0))
+    total_mb = (
+        loc["total_sqlite_size_mb"]
+        if "total_sqlite_size_mb" in loc
+        else (loc.get("db_size_mb", 0.0) + cap_mb)
+    )
     funnel_summary.append(
         f"  💬 Messages: {loc.get('total_messages', 0)}   "
         f"🔧 Tool Obs: {loc.get('total_tool_observations', 0)}   "
         f"📊 Metrics: {loc.get('total_metrics', 0)}   "
-        f"💾 SQLite: {loc.get('db_size_mb', 0.0):.2f} MB (wal {wal_mb:.2f} / cap {cap_mb:.2f})   "
+        f"💾 SQLite: {total_mb:.2f} MB (main {main_mb:.2f} / wal+shm {wal_mb:.2f} / cap {cap_mb:.2f})   "
         f"⏳ PendingQueue: pending={pq.get('pending', 0)} retrying={pq.get('retrying', 0)} ",
     )
     failed_n = pq.get("failed", 0)

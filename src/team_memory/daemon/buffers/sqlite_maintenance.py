@@ -28,8 +28,8 @@ from team_memory.daemon.buffers.payload_capture import truncate_payload_values
 logger = logging.getLogger("team_memory.daemon.buffers.sqlite_maintenance")
 
 DEFAULT_STATE_FILE = Path.home() / ".cache" / "tm-pipeline" / "last_sqlite_maintenance.json"
-_TERMINAL_SESSION_STATUSES = ("published", "refined", "skipped", "empty")
-_TERMINAL_DRAFT_STATUSES = ("published", "refined", "skipped", "archived")
+_TERMINAL_SESSION_STATUSES = ("published", "refined", "skipped", "discarded", "expired", "empty")
+_TERMINAL_DRAFT_STATUSES = ("published", "refined", "skipped", "discarded", "expired", "archived")
 
 
 @dataclass
@@ -41,12 +41,15 @@ class SqliteMaintenancePolicy:
     metrics_retention_days: int = 7
     tool_observations_retention_days: int = 14
     finished_sessions_retention_days: int = 30
+    terminal_payload_retention_hours: int = 72
+    empty_active_retention_hours: int = 24
     failed_ops_retention_days: int = 7
     capture_retention_days: int = 7
     capture_max_rows_per_endpoint: int = 100
     capture_max_str_len: int = 2000
     vacuum_interval_days: int = 7
     vacuum_freelist_ratio: float = 0.25
+    vacuum_min_free_bytes: int = 4 * 1024 * 1024
 
 
 def _file_sizes_bytes(db_path: Path) -> dict[str, int]:
@@ -92,15 +95,22 @@ def _should_vacuum(
     force_vacuum: bool,
     now: datetime,
 ) -> tuple[bool, float]:
-    """Decide whether VACUUM should run based on freelist ratio or elapsed interval."""
+    """Decide whether VACUUM should run based on freelist ratio, free bytes, or elapsed interval."""
     page_count = int((conn.execute("PRAGMA page_count").fetchone() or [0])[0] or 0)
     freelist_count = int((conn.execute("PRAGMA freelist_count").fetchone() or [0])[0] or 0)
+    page_size = int((conn.execute("PRAGMA page_size").fetchone() or [4096])[0] or 4096)
     freelist_ratio = (freelist_count / page_count) if page_count > 0 else 0.0
+    freelist_bytes = freelist_count * page_size
 
     if force_vacuum:
         return True, freelist_ratio
-    if freelist_ratio >= policy.vacuum_freelist_ratio and freelist_count > 0:
-        return True, freelist_ratio
+    if freelist_count > 0:
+        if freelist_ratio >= policy.vacuum_freelist_ratio:
+            return True, freelist_ratio
+        if policy.vacuum_min_free_bytes > 0 and freelist_bytes >= policy.vacuum_min_free_bytes:
+            return True, freelist_ratio
+        if not last_vacuum_iso:
+            return True, freelist_ratio
     if last_vacuum_iso:
         try:
             last_dt = datetime.fromisoformat(last_vacuum_iso)
@@ -137,6 +147,11 @@ def _maintain_drafts_db(
             "drafts": 0,
             "pending_ops": 0,
         },
+        "slimmed": {
+            "messages": 0,
+            "tool_observations": 0,
+        },
+        "expired_empty_sessions": 0,
         "wal_checkpoint": None,
         "vacuumed": False,
         "freelist_ratio_before_vacuum": 0.0,
@@ -283,21 +298,95 @@ def _maintain_drafts_db(
                 cur = conn.execute(f"DELETE FROM pending_ops WHERE {po_where}", po_params)
                 result["deleted"]["pending_ops"] = int(cur.rowcount or 0)
 
+        # 6b. Expire 0-message empty shell active sessions older than empty_active_retention_hours
+        now_iso = now.isoformat()
+        if "sessions" in tables and "messages" in tables and policy.empty_active_retention_hours > 0:
+            empty_hours = float(policy.empty_active_retention_hours)
+            empty_where = (
+                "status = 'active' "
+                "AND (julianday(?) - julianday(COALESCE(updated_at, created_at))) * 24.0 >= ? "
+                "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = sessions.id)"
+            )
+            if dry_run:
+                cnt = conn.execute(
+                    f"SELECT COUNT(*) FROM sessions WHERE {empty_where}",
+                    (now_iso, empty_hours),
+                ).fetchone()[0]
+                result["expired_empty_sessions"] = int(cnt or 0)
+            else:
+                cur = conn.execute(
+                    f"UPDATE sessions SET status = 'expired', updated_at = ? WHERE {empty_where}",
+                    (now_iso, now_iso, empty_hours),
+                )
+                result["expired_empty_sessions"] = int(cur.rowcount or 0)
+
+        # 6c. Slim large raw payloads on terminal sessions older than terminal_payload_retention_hours
+        #     while keeping session metadata rows (and message/tool row counts) intact to prevent re-entry!
+        if "sessions" in tables and policy.terminal_payload_retention_hours > 0:
+            slim_hours = float(policy.terminal_payload_retention_hours)
+            term_ph = ",".join("?" for _ in _TERMINAL_SESSION_STATUSES)
+            slim_rows = conn.execute(
+                f"SELECT id FROM sessions WHERE status IN ({term_ph}) "
+                "AND (julianday(?) - julianday(COALESCE(updated_at, created_at))) * 24.0 >= ?",
+                (*_TERMINAL_SESSION_STATUSES, now_iso, slim_hours),
+            ).fetchall()
+            expired_set = set(expired_session_ids)
+            slim_session_ids = [str(r[0]) for r in slim_rows if str(r[0]) not in expired_set]
+            if slim_session_ids:
+                batch_size = 500
+                for i in range(0, len(slim_session_ids), batch_size):
+                    chunk = slim_session_ids[i : i + batch_size]
+                    ph = ",".join("?" for _ in chunk)
+                    if "messages" in tables:
+                        if dry_run:
+                            cnt = conn.execute(
+                                f"SELECT COUNT(*) FROM messages WHERE session_id IN ({ph}) AND content != ''",
+                                chunk,
+                            ).fetchone()[0]
+                            result["slimmed"]["messages"] += int(cnt or 0)
+                        else:
+                            cur = conn.execute(
+                                f"UPDATE messages SET content = '' WHERE session_id IN ({ph}) AND content != ''",
+                                chunk,
+                            )
+                            result["slimmed"]["messages"] += int(cur.rowcount or 0)
+                    if "tool_observations" in tables:
+                        obs_non_empty = (
+                            "(COALESCE(command_summary, '') != '' "
+                            "OR COALESCE(target_files, '[]') NOT IN ('', '[]') "
+                            "OR COALESCE(error_excerpt, '') != '')"
+                        )
+                        if dry_run:
+                            cnt = conn.execute(
+                                f"SELECT COUNT(*) FROM tool_observations "
+                                f"WHERE session_id IN ({ph}) AND {obs_non_empty}",
+                                chunk,
+                            ).fetchone()[0]
+                            result["slimmed"]["tool_observations"] += int(cnt or 0)
+                        else:
+                            cur = conn.execute(
+                                f"UPDATE tool_observations "
+                                f"SET command_summary = '', target_files = '[]', error_excerpt = '' "
+                                f"WHERE session_id IN ({ph}) AND {obs_non_empty}",
+                                chunk,
+                            )
+                            result["slimmed"]["tool_observations"] += int(cur.rowcount or 0)
+
         if not dry_run:
-            # 5b. Expire zombie active sessions (>7d with 0 assistant replies)
+            # 6d. Expire zombie active sessions (>7d with 0 assistant replies)
             if "sessions" in tables and "messages" in tables:
                 conn.execute(
                     """
                     UPDATE sessions
                     SET status = 'skipped', updated_at = ?
                     WHERE status = 'active'
-                      AND (julianday('now') - julianday(COALESCE(updated_at, created_at))) >= 7.0
+                      AND (julianday(?) - julianday(COALESCE(updated_at, created_at))) >= 7.0
                       AND NOT EXISTS (
                           SELECT 1 FROM messages m
                           WHERE m.session_id = sessions.id AND m.role = 'assistant'
                       )
                     """,
-                    (now.isoformat(),),
+                    (now_iso, now_iso),
                 )
 
             conn.commit()

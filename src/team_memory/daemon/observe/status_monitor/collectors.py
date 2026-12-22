@@ -125,15 +125,20 @@ async def _probe_daemon_status(daemon_url: str, timeout: float = 2.5) -> dict[st
         }
 
 
-def _sqlite_total_size_bytes(db_path: Path) -> tuple[int, int]:
-    """Return (main_bytes, wal_plus_shm_bytes) for a SQLite database."""
+def _sqlite_file_sizes_bytes(db_path: Path) -> tuple[int, int, int]:
+    """Return (main_bytes, wal_bytes, shm_bytes) for a SQLite database."""
     main_b = db_path.stat().st_size if db_path.exists() else 0
     wal_p = Path(f"{db_path}-wal")
     shm_p = Path(f"{db_path}-shm")
-    wal_b = (wal_p.stat().st_size if wal_p.exists() else 0) + (
-        shm_p.stat().st_size if shm_p.exists() else 0
-    )
-    return main_b, wal_b
+    wal_b = wal_p.stat().st_size if wal_p.exists() else 0
+    shm_b = shm_p.stat().st_size if shm_p.exists() else 0
+    return main_b, wal_b, shm_b
+
+
+def _sqlite_total_size_bytes(db_path: Path) -> tuple[int, int]:
+    """Return (main_bytes, wal_plus_shm_bytes) for a SQLite database."""
+    main_b, wal_b, shm_b = _sqlite_file_sizes_bytes(db_path)
+    return main_b, wal_b + shm_b
 
 
 def _inspect_local_sqlite(drafts_db_path: str, capture_db_path: str) -> dict[str, Any]:
@@ -146,7 +151,9 @@ def _inspect_local_sqlite(drafts_db_path: str, capture_db_path: str) -> dict[str
         "db_size_mb": 0.0,
         "db_main_size_mb": 0.0,
         "wal_size_mb": 0.0,
+        "shm_size_mb": 0.0,
         "capture_db_size_mb": 0.0,
+        "total_sqlite_bytes": 0,
         "total_sqlite_size_mb": 0.0,
         "sessions_by_status": {},
         "total_sessions": 0,
@@ -167,14 +174,19 @@ def _inspect_local_sqlite(drafts_db_path: str, capture_db_path: str) -> dict[str
         },
     }
 
+    drafts_total_bytes = 0
+    capture_total_bytes = 0
     p_drafts = Path(resolved_drafts)
     if p_drafts.exists():
         result["db_exists"] = True
         try:
-            main_b, wal_b = _sqlite_total_size_bytes(p_drafts)
+            main_b, wal_only_b, shm_b = _sqlite_file_sizes_bytes(p_drafts)
+            wal_b = wal_only_b + shm_b
+            drafts_total_bytes = main_b + wal_b
             result["db_main_size_mb"] = round(main_b / (1024 * 1024), 2)
             result["wal_size_mb"] = round(wal_b / (1024 * 1024), 2)
-            result["db_size_mb"] = round((main_b + wal_b) / (1024 * 1024), 2)
+            result["shm_size_mb"] = round(shm_b / (1024 * 1024), 2)
+            result["db_size_mb"] = round(drafts_total_bytes / (1024 * 1024), 2)
         except OSError:
             pass
 
@@ -301,7 +313,8 @@ def _inspect_local_sqlite(drafts_db_path: str, capture_db_path: str) -> dict[str
         result["hooks_capture"]["db_exists"] = True
         try:
             cap_main_b, cap_wal_b = _sqlite_total_size_bytes(p_cap)
-            cap_mb = round((cap_main_b + cap_wal_b) / (1024 * 1024), 2)
+            capture_total_bytes = cap_main_b + cap_wal_b
+            cap_mb = round(capture_total_bytes / (1024 * 1024), 2)
             result["capture_db_size_mb"] = cap_mb
             result["hooks_capture"]["db_size_mb"] = cap_mb
         except OSError:
@@ -337,9 +350,12 @@ def _inspect_local_sqlite(drafts_db_path: str, capture_db_path: str) -> dict[str
         except Exception as exc:
             result["hooks_capture"]["error"] = str(exc)[:120]
 
-    result["total_sqlite_size_mb"] = round(
-        float(result["db_size_mb"]) + float(result["capture_db_size_mb"]),
-        2,
+    total_bytes = drafts_total_bytes + capture_total_bytes
+    result["total_sqlite_bytes"] = total_bytes
+    result["total_sqlite_size_mb"] = (
+        round(total_bytes / (1024 * 1024), 2)
+        if total_bytes > 0
+        else round(float(result["db_size_mb"]) + float(result["capture_db_size_mb"]), 2)
     )
     return result
 
@@ -396,6 +412,10 @@ async def collect_status_snapshot(
     if not sqlite_info.get("db_exists") or sqlite_info.get("error"):
         anomalies.append(
             f"Local SQLite unavailable: {sqlite_info.get('error') or sqlite_info.get('db_path')}"
+        )
+    elif float(sqlite_info.get("total_sqlite_size_mb") or 0.0) > 50.0:
+        anomalies.append(
+            f"Local SQLite size {float(sqlite_info['total_sqlite_size_mb']):.2f} MB exceeds 50 MB threshold"
         )
 
     pq = sqlite_info.get("pending_queue") or {}
