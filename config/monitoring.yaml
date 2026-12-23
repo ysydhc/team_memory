@@ -32,9 +32,11 @@ watchdog:
   enabled: true
   interval: 60
   max_failures: 3
+  degraded_restart_cycles: 2
+  refinement_failure_threshold: 20
   restart_cooldown: 60
   alert_cooldown: 300
   log_file: "/tmp/tm-watchdog.log"
   restart_web: "cd {workspace} && make web-restart"
-  restart_daemon: "cd {workspace} && make daemon-stop && make daemon-install"
+  restart_daemon: "cd {workspace} && make daemon-restart"
   workspace: ""

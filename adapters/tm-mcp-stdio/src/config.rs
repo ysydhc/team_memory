@@ -196,6 +196,41 @@ fn builtin_aliases() -> HashMap<String, String> {
     m
 }
 
+fn is_generic_or_hash_project(leaf: &str) -> bool {
+    let low = leaf.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return true;
+    }
+    if low.len() >= 24 && low.chars().all(|c| c.is_ascii_hexdigit()) {
+        return true;
+    }
+    if matches!(low.as_str(), "home" | "users" | "yeshouyou") {
+        return true;
+    }
+    if let Ok(user) = env::var("USER") {
+        let u = user.trim().to_ascii_lowercase();
+        if !u.is_empty() && u != "default" && u != "root" && low == u {
+            return true;
+        }
+    }
+    if let Some(home) = home_dir() {
+        let parent_is_home_root = home
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .map(|s| s.eq_ignore_ascii_case("users") || s.eq_ignore_ascii_case("home"))
+            .unwrap_or(false);
+        if parent_is_home_root {
+            if let Some(hname) = home.file_name().and_then(|n| n.to_str()) {
+                if low == hname.to_ascii_lowercase() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn is_valid_project_input(name: &str) -> bool {
     let t = name.trim();
     if t.is_empty() {
@@ -211,12 +246,15 @@ pub fn is_valid_project_input(name: &str) -> bool {
     if !(first.is_ascii_alphanumeric() || first == '_') {
         return false;
     }
-    !leaf.chars().any(|c| {
+    if leaf.chars().any(|c| {
         matches!(
             c,
             '[' | ']' | '{' | '}' | '(' | ')' | '=' | '<' | '>' | '|' | ';' | ',' | '\'' | '"' | '`'
         )
-    })
+    }) {
+        return false;
+    }
+    !is_generic_or_hash_project(leaf)
 }
 
 pub fn canonicalize_name(name: &str) -> String {
@@ -523,6 +561,9 @@ fn infer_project(cwd: &Path, aliases: &mut HashMap<String, String>) -> Option<St
         }
     }
     let base = root.file_name()?.to_str()?;
+    if !is_valid_project_input(base) {
+        return None;
+    }
     let canon = canonicalize_name(base);
     if canon.is_empty() { None } else { Some(canon) }
 }
@@ -592,6 +633,17 @@ mod tests {
         assert_eq!(cfg.resolve_project(Some("My-App")).as_deref(), Some("my_app"));
         assert_eq!(cfg.resolve_project(Some("[")).as_deref(), Some("sample_repo"));
         assert_eq!(cfg.resolve_project(Some("[]")).as_deref(), Some("sample_repo"));
+        assert_eq!(
+            cfg.resolve_project(Some("46ae3e8b90d5fe0643b283e8722c9306")).as_deref(),
+            Some("sample_repo")
+        );
+        assert_eq!(cfg.resolve_project(Some("home")).as_deref(), Some("sample_repo"));
+        assert_eq!(cfg.resolve_project(Some("yeshouyou")).as_deref(), Some("sample_repo"));
+        assert!(!is_valid_project_input("46ae3e8b90d5fe0643b283e8722c9306"));
+        assert!(!is_valid_project_input("home"));
+        assert!(!is_valid_project_input("users"));
+        assert!(!is_valid_project_input("yeshouyou"));
+        assert!(is_valid_project_input("agent_common"));
     }
 
     #[test]

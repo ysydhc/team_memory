@@ -10,12 +10,18 @@ Tables:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import aiosqlite
+
+_SQLITE_TIMEOUT_SECONDS = 15.0
+_SQLITE_BUSY_TIMEOUT_MS = 15000
 
 logger = logging.getLogger(__name__)
 
@@ -142,36 +148,48 @@ class ConversationBuffer:
     def __init__(self, db_path: str) -> None:
         self._db_path = db_path
         self._db: aiosqlite.Connection | None = None
+        self._write_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
     # Context manager
     # ------------------------------------------------------------------
 
     async def __aenter__(self) -> "ConversationBuffer":
-        self._db = await aiosqlite.connect(self._db_path)
+        self._db = await aiosqlite.connect(self._db_path, timeout=_SQLITE_TIMEOUT_SECONDS)
         self._db.row_factory = aiosqlite.Row
-        await self._db.execute(_CREATE_SESSIONS)
-        await self._db.execute(_CREATE_MESSAGES)
-        await self._db.execute(_CREATE_INDEX)
-        await self._db.execute(_CREATE_SEARCH_CORRELATIONS)
-        await self._db.execute(_CREATE_SEARCH_CORR_INDEX)
-        await self._db.execute(_CREATE_TOOL_OBSERVATIONS)
-        await self._db.execute(_CREATE_TOOL_OBS_INDEX)
-        await self._db.execute(_CREATE_SESSION_ARCHIVE_RECORDS)
-        # Enable WAL for crash safety (skip for in-memory DB)
-        if self._db_path != ":memory:":
-            await self._db.execute("PRAGMA journal_mode=WAL")
-        # Schema migration: add refined_payload & profile_extracted_msg_id columns if missing
-        cursor = await self._db.execute("PRAGMA table_info(sessions)")
-        rows = await cursor.fetchall()
-        columns = {row[1] for row in rows}
-        if "refined_payload" not in columns:
-            await self._db.execute("ALTER TABLE sessions ADD COLUMN refined_payload TEXT")
-        if "profile_extracted_msg_id" not in columns:
-            await self._db.execute(
-                "ALTER TABLE sessions ADD COLUMN profile_extracted_msg_id INTEGER NOT NULL DEFAULT 0"
-            )
-        await self._db.commit()
+        try:
+            await self._db.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
+            # Enable WAL + NORMAL sync for crash safety and concurrent reads (skip for :memory:)
+            if self._db_path != ":memory:":
+                await self._db.execute("PRAGMA journal_mode=WAL")
+                await self._db.execute("PRAGMA synchronous=NORMAL")
+            await self._db.execute(_CREATE_SESSIONS)
+            await self._db.execute(_CREATE_MESSAGES)
+            await self._db.execute(_CREATE_INDEX)
+            await self._db.execute(_CREATE_SEARCH_CORRELATIONS)
+            await self._db.execute(_CREATE_SEARCH_CORR_INDEX)
+            await self._db.execute(_CREATE_TOOL_OBSERVATIONS)
+            await self._db.execute(_CREATE_TOOL_OBS_INDEX)
+            await self._db.execute(_CREATE_SESSION_ARCHIVE_RECORDS)
+            # Schema migration: add refined_payload & profile_extracted_msg_id columns if missing
+            cursor = await self._db.execute("PRAGMA table_info(sessions)")
+            rows = await cursor.fetchall()
+            columns = {row[1] for row in rows}
+            if "refined_payload" not in columns:
+                await self._db.execute("ALTER TABLE sessions ADD COLUMN refined_payload TEXT")
+            if "profile_extracted_msg_id" not in columns:
+                await self._db.execute(
+                    "ALTER TABLE sessions ADD COLUMN profile_extracted_msg_id INTEGER NOT NULL DEFAULT 0"
+                )
+            await self._db.commit()
+        except BaseException:
+            try:
+                await self._db.rollback()
+            except Exception:
+                pass
+            await self._db.close()
+            self._db = None
+            raise
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
@@ -188,6 +206,21 @@ class ConversationBuffer:
             raise RuntimeError("ConversationBuffer not connected. Use 'async with buf:'")
         return self._db
 
+    @asynccontextmanager
+    async def _write_tx(self) -> AsyncIterator[aiosqlite.Connection]:
+        """Serialize write transactions on the shared connection and always rollback on abort."""
+        db = self._require_db()
+        async with self._write_lock:
+            try:
+                yield db
+                await db.commit()
+            except BaseException:
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
+                raise
+
     @staticmethod
     def _row_to_dict(row: aiosqlite.Row) -> dict[str, Any]:
         return dict(row)
@@ -195,6 +228,27 @@ class ConversationBuffer:
     # ------------------------------------------------------------------
     # Session management
     # ------------------------------------------------------------------
+
+    async def _ensure_session_locked(
+        self,
+        db: aiosqlite.Connection,
+        session_id: str,
+        project: str = "default",
+        force_update_project: bool = False,
+    ) -> str:
+        row = await db.execute("SELECT id FROM sessions WHERE id = ?", (session_id,))
+        existing = await row.fetchone()
+        if existing:
+            if force_update_project and project and project != "default":
+                await db.execute("UPDATE sessions SET project = ? WHERE id = ?", (project, session_id))
+            return session_id
+
+        now = datetime.now(timezone.utc).isoformat()
+        await db.execute(
+            "INSERT INTO sessions (id, project, status, created_at, updated_at) VALUES (?, ?, 'active', ?, ?)",
+            (session_id, project, now, now),
+        )
+        return session_id
 
     async def ensure_session(
         self,
@@ -206,21 +260,13 @@ class ConversationBuffer:
 
         Returns the session_id.
         """
-        db = self._require_db()
-        row = await db.execute("SELECT id FROM sessions WHERE id = ?", (session_id,))
-        existing = await row.fetchone()
-        if existing:
-            if force_update_project and project and project != "default":
-                await self.update_session_project(session_id, project)
-            return session_id
-
-        now = datetime.now(timezone.utc).isoformat()
-        await db.execute(
-            "INSERT INTO sessions (id, project, status, created_at, updated_at) VALUES (?, ?, 'active', ?, ?)",
-            (session_id, project, now, now),
-        )
-        await db.commit()
-        return session_id
+        async with self._write_tx() as db:
+            return await self._ensure_session_locked(
+                db,
+                session_id,
+                project=project,
+                force_update_project=force_update_project,
+            )
 
     async def update_session_project(self, session_id: str, project: str) -> bool:
         """Update the project associated with an existing session.
@@ -229,13 +275,12 @@ class ConversationBuffer:
         """
         if not session_id or not project or project == "default":
             return False
-        db = self._require_db()
-        cursor = await db.execute(
-            "UPDATE sessions SET project = ? WHERE id = ?",
-            (project, session_id),
-        )
-        await db.commit()
-        return (cursor.rowcount or 0) > 0
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                "UPDATE sessions SET project = ? WHERE id = ?",
+                (project, session_id),
+            )
+            return (cursor.rowcount or 0) > 0
 
     async def get_session(self, session_id: str) -> dict[str, Any] | None:
         """Get session metadata. Returns None if not found."""
@@ -263,19 +308,18 @@ class ConversationBuffer:
 
     async def close_session(self, session_id: str, status: str = "published") -> None:
         """Close a session (mark as published/skipped/expired and clear stale refined_payload)."""
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        if status in ("published", "skipped", "expired"):
-            await db.execute(
-                "UPDATE sessions SET status = ?, refined_payload = NULL, updated_at = ? WHERE id = ?",
-                (status, now, session_id),
-            )
-        else:
-            await db.execute(
-                "UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?",
-                (status, now, session_id),
-            )
-        await db.commit()
+        async with self._write_tx() as db:
+            if status in ("published", "skipped", "expired"):
+                await db.execute(
+                    "UPDATE sessions SET status = ?, refined_payload = NULL, updated_at = ? WHERE id = ?",
+                    (status, now, session_id),
+                )
+            else:
+                await db.execute(
+                    "UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?",
+                    (status, now, session_id),
+                )
 
     async def mark_session(self, session_id: str, status: str) -> None:
         """Set session status (active/needs_refinement/refining/published/expired)."""
@@ -291,13 +335,12 @@ class ConversationBuffer:
         Called on daemon startup to recover from crash mid-refinement.
         Returns count of sessions reset.
         """
-        db = self._require_db()
-        cursor = await db.execute(
-            "UPDATE sessions SET status = 'needs_refinement', updated_at = ? WHERE status = 'refining'",
-            (datetime.now(timezone.utc).isoformat(),),
-        )
-        await db.commit()
-        return cursor.rowcount
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                "UPDATE sessions SET status = 'needs_refinement', updated_at = ? WHERE status = 'refining'",
+                (datetime.now(timezone.utc).isoformat(),),
+            )
+            return cursor.rowcount
 
     async def mark_publishing_in_progress(self, session_id: str, payload: dict[str, object]) -> None:
         """Mark session as publishing — LLM done, PG write pending.
@@ -315,25 +358,23 @@ class ConversationBuffer:
                 session_id,
             )
             payload_json = "{}"
-        db = self._require_db()
-        await db.execute(
-            "UPDATE sessions SET status='publishing', refined_payload=?, updated_at=? WHERE id=?",
-            (payload_json, datetime.now(timezone.utc).isoformat(), session_id),
-        )
-        await db.commit()
+        async with self._write_tx() as db:
+            await db.execute(
+                "UPDATE sessions SET status='publishing', refined_payload=?, updated_at=? WHERE id=?",
+                (payload_json, datetime.now(timezone.utc).isoformat(), session_id),
+            )
 
     async def reset_publishing_sessions(self) -> int:
         """Reset all 'publishing' sessions to 'needs_refinement'.
 
         Refined payload is preserved for skip_llm replay on next tick.
         """
-        db = self._require_db()
-        cursor = await db.execute(
-            "UPDATE sessions SET status='needs_refinement', updated_at=? WHERE status='publishing'",
-            (datetime.now(timezone.utc).isoformat(),),
-        )
-        await db.commit()
-        return cursor.rowcount
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                "UPDATE sessions SET status='needs_refinement', updated_at=? WHERE status='publishing'",
+                (datetime.now(timezone.utc).isoformat(),),
+            )
+            return cursor.rowcount
 
     # ------------------------------------------------------------------
     # Message operations
@@ -357,32 +398,28 @@ class ConversationBuffer:
         Returns:
             The message row id.
         """
-        db = self._require_db()
-        await self.ensure_session(session_id, project)
+        async with self._write_tx() as db:
+            await self._ensure_session_locked(db, session_id, project)
 
-        # Dedup: skip if identical message already exists in this session
-        import hashlib
+            # Dedup: skip if identical message already exists in this session
+            existing = await db.execute_fetchall(
+                "SELECT id FROM messages WHERE session_id = ? AND role = ? AND content = ? LIMIT 1",
+                (session_id, role, content),
+            )
+            if existing:
+                return existing[0][0]  # Return existing message id
 
-        hashlib.sha256(f"{role}:{content}".encode()).hexdigest()[:16]
-        existing = await db.execute_fetchall(
-            "SELECT id FROM messages WHERE session_id = ? AND role = ? AND content = ? LIMIT 1",
-            (session_id, role, content),
-        )
-        if existing:
-            return existing[0][0]  # Return existing message id
-
-        now = datetime.now(timezone.utc).isoformat()
-        cursor = await db.execute(
-            "INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-            (session_id, role, content, now),
-        )
-        # Update session timestamp
-        await db.execute(
-            "UPDATE sessions SET updated_at = ? WHERE id = ?",
-            (now, session_id),
-        )
-        await db.commit()
-        return cursor.lastrowid or 0
+            now = datetime.now(timezone.utc).isoformat()
+            cursor = await db.execute(
+                "INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                (session_id, role, content, now),
+            )
+            # Update session timestamp
+            await db.execute(
+                "UPDATE sessions SET updated_at = ? WHERE id = ?",
+                (now, session_id),
+            )
+            return cursor.lastrowid or 0
 
     async def count_messages(self, session_id: str, role: str | None = None) -> int:
         """Count messages efficiently without fetching all rows."""
@@ -459,16 +496,15 @@ class ConversationBuffer:
         """Advance the per-session watermark of extracted user messages."""
         if max_msg_id <= 0:
             return
-        db = self._require_db()
-        await db.execute(
-            """
-            UPDATE sessions
-            SET profile_extracted_msg_id = MAX(COALESCE(profile_extracted_msg_id, 0), ?)
-            WHERE id = ?
-            """,
-            (int(max_msg_id), session_id),
-        )
-        await db.commit()
+        async with self._write_tx() as db:
+            await db.execute(
+                """
+                UPDATE sessions
+                SET profile_extracted_msg_id = MAX(COALESCE(profile_extracted_msg_id, 0), ?)
+                WHERE id = ?
+                """,
+                (int(max_msg_id), session_id),
+            )
 
     async def get_assistant_messages(self, session_id: str) -> list[dict[str, Any]]:
         """Get only assistant messages for a session."""
@@ -491,8 +527,6 @@ class ConversationBuffer:
         """Record a structured tool execution observation for trajectory distillation."""
         import json
 
-        db = self._require_db()
-        await self.ensure_session(session_id, project)
         now = datetime.now(timezone.utc).isoformat()
         effective_cmd = command_summary or command
         effective_files = (
@@ -501,26 +535,29 @@ class ConversationBuffer:
             else ([target_file] if target_file else [])
         )
         files_json = json.dumps(effective_files)
-        cursor = await db.execute(
-            """
-            INSERT INTO tool_observations
-                (session_id, tool_name, command_summary, target_files, exit_code, error_excerpt, succeeded, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                tool_name,
-                effective_cmd[:300],
-                files_json,
-                exit_code,
-                error_excerpt[:500],
-                1 if succeeded else 0,
-                now,
-            ),
-        )
-        await db.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, session_id))
-        await db.commit()
-        return cursor.lastrowid or 0
+        async with self._write_tx() as db:
+            await self._ensure_session_locked(db, session_id, project)
+            cursor = await db.execute(
+                """
+                INSERT INTO tool_observations (
+                    session_id, tool_name, command_summary, target_files,
+                    exit_code, error_excerpt, succeeded, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    tool_name,
+                    effective_cmd[:300],
+                    files_json,
+                    exit_code,
+                    error_excerpt[:500],
+                    1 if succeeded else 0,
+                    now,
+                ),
+            )
+            await db.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, session_id))
+            return cursor.lastrowid or 0
 
     async def get_tool_observations(self, session_id: str) -> list[dict[str, Any]]:
         """Return ordered tool observations for a session."""
@@ -624,54 +661,53 @@ class ConversationBuffer:
         """
         cutoff = datetime.utcnow() - timedelta(minutes=idle_minutes)
         cutoff_str = cutoff.isoformat()
-        rows = await self._db.execute_fetchall(
-            """
-            SELECT s.id FROM sessions s
-            WHERE s.status = 'active'
-              AND s.updated_at < ?
-              AND EXISTS (
-                SELECT 1 FROM messages m
-                WHERE m.session_id = s.id AND m.role = 'assistant'
-              )
-            """,
-            (cutoff_str,),
-        )
-        if not rows:
-            return 0
-        now = datetime.utcnow().isoformat()
-        for row in rows:
-            await self._db.execute(
-                "UPDATE sessions SET status='needs_refinement', updated_at=? WHERE id=?",
-                (now, row[0]),
+        async with self._write_tx() as db:
+            rows = await db.execute_fetchall(
+                """
+                SELECT s.id FROM sessions s
+                WHERE s.status = 'active'
+                  AND s.updated_at < ?
+                  AND EXISTS (
+                    SELECT 1 FROM messages m
+                    WHERE m.session_id = s.id AND m.role = 'assistant'
+                  )
+                """,
+                (cutoff_str,),
             )
-        await self._db.commit()
-        return len(rows)
+            if not rows:
+                return 0
+            now = datetime.utcnow().isoformat()
+            for row in rows:
+                await db.execute(
+                    "UPDATE sessions SET status='needs_refinement', updated_at=? WHERE id=?",
+                    (now, row[0]),
+                )
+            return len(rows)
 
     async def expire_zombie_active_sessions(self, max_age_days: int = 7) -> int:
         """Mark active sessions older than max_age_days with 0 assistant replies as 'skipped'."""
-        db = self._require_db()
-        rows = await db.execute_fetchall(
-            """
-            SELECT s.id FROM sessions s
-            WHERE s.status = 'active'
-              AND (julianday('now') - julianday(COALESCE(s.updated_at, s.created_at))) >= ?
-              AND NOT EXISTS (
-                  SELECT 1 FROM messages m
-                  WHERE m.session_id = s.id AND m.role = 'assistant'
-              )
-            """,
-            (float(max_age_days),),
-        )
-        if not rows:
-            return 0
-        now = datetime.now(timezone.utc).isoformat()
-        for row in rows:
-            await db.execute(
-                "UPDATE sessions SET status='skipped', updated_at=? WHERE id=?",
-                (now, row[0]),
+        async with self._write_tx() as db:
+            rows = await db.execute_fetchall(
+                """
+                SELECT s.id FROM sessions s
+                WHERE s.status = 'active'
+                  AND (julianday('now') - julianday(COALESCE(s.updated_at, s.created_at))) >= ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM messages m
+                      WHERE m.session_id = s.id AND m.role = 'assistant'
+                  )
+                """,
+                (float(max_age_days),),
             )
-        await db.commit()
-        return len(rows)
+            if not rows:
+                return 0
+            now = datetime.now(timezone.utc).isoformat()
+            for row in rows:
+                await db.execute(
+                    "UPDATE sessions SET status='skipped', updated_at=? WHERE id=?",
+                    (now, row[0]),
+                )
+            return len(rows)
 
     async def get_needs_refinement(self, project: str | None = None) -> list[dict[str, Any]]:
         """Return sessions needing refinement, optionally filtered by project.
@@ -829,28 +865,27 @@ class ConversationBuffer:
         """Insert or update idempotency state for a session archive."""
         if not scope_ref:
             return
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        await db.execute(
-            """
-            INSERT INTO session_archive_records
-                (scope_ref, session_id, project, content_hash, archive_id, archive_title, status, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(scope_ref) DO UPDATE SET
-                session_id = excluded.session_id,
-                project = excluded.project,
-                content_hash = excluded.content_hash,
-                archive_id = CASE
-                    WHEN excluded.archive_id != '' THEN excluded.archive_id
-                    ELSE session_archive_records.archive_id
-                END,
-                archive_title = CASE
-                    WHEN excluded.archive_title != '' THEN excluded.archive_title
-                    ELSE session_archive_records.archive_title
-                END,
-                status = excluded.status,
-                updated_at = excluded.updated_at
-            """,
-            (scope_ref, session_id, project or "default", content_hash, archive_id, archive_title, status, now),
-        )
-        await db.commit()
+        async with self._write_tx() as db:
+            await db.execute(
+                """
+                INSERT INTO session_archive_records
+                    (scope_ref, session_id, project, content_hash, archive_id, archive_title, status, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(scope_ref) DO UPDATE SET
+                    session_id = excluded.session_id,
+                    project = excluded.project,
+                    content_hash = excluded.content_hash,
+                    archive_id = CASE
+                        WHEN excluded.archive_id != '' THEN excluded.archive_id
+                        ELSE session_archive_records.archive_id
+                    END,
+                    archive_title = CASE
+                        WHEN excluded.archive_title != '' THEN excluded.archive_title
+                        ELSE session_archive_records.archive_title
+                    END,
+                    status = excluded.status,
+                    updated_at = excluded.updated_at
+                """,
+                (scope_ref, session_id, project or "default", content_hash, archive_id, archive_title, status, now),
+            )

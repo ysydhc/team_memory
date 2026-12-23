@@ -798,7 +798,8 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
     except Exception as exc:
         logger.debug("Probe orphan_drafts_2h failed: %s", exc)
 
-    # Probe 7: Invalid project identifiers in experiences / archives (e.g. project='[')
+    # Probe 7: Invalid project identifiers in experiences / archives
+    # (e.g. project='[', 24+ hex hash temp dirs, or generic home/user fallback dirs)
     try:
         inv_cnt_row = (
             await session.execute(
@@ -812,6 +813,8 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
                               project IS NULL
                               OR trim(project) = ''
                               OR project !~ '^[a-zA-Z0-9_*]'
+                              OR project ~* '^[0-9a-f]{24,}$'
+                              OR lower(trim(project)) IN ('home', 'users', 'yeshouyou')
                           )
                     ) + (
                         SELECT COUNT(*)
@@ -821,6 +824,8 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
                               project IS NULL
                               OR trim(project) = ''
                               OR project !~ '^[a-zA-Z0-9_*]'
+                              OR project ~* '^[0-9a-f]{24,}$'
+                              OR lower(trim(project)) IN ('home', 'users', 'yeshouyou')
                           )
                     )
                     """
@@ -839,13 +844,25 @@ async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dic
                                    COALESCE(project, '') AS proj, COALESCE(title, '') AS ttl, created_at
                             FROM experiences
                             WHERE is_deleted = false
-                              AND (project IS NULL OR trim(project) = '' OR project !~ '^[a-zA-Z0-9_*]')
+                              AND (
+                                  project IS NULL
+                                  OR trim(project) = ''
+                                  OR project !~ '^[a-zA-Z0-9_*]'
+                                  OR project ~* '^[0-9a-f]{24,}$'
+                                  OR lower(trim(project)) IN ('home', 'users', 'yeshouyou')
+                              )
                             UNION ALL
                             SELECT 'archives' AS tbl, id::text AS id_str,
                                    COALESCE(project, '') AS proj, COALESCE(title, '') AS ttl, created_at
                             FROM archives
                             WHERE COALESCE(status, 'draft') != 'deleted'
-                              AND (project IS NULL OR trim(project) = '' OR project !~ '^[a-zA-Z0-9_*]')
+                              AND (
+                                  project IS NULL
+                                  OR trim(project) = ''
+                                  OR project !~ '^[a-zA-Z0-9_*]'
+                                  OR project ~* '^[0-9a-f]{24,}$'
+                                  OR lower(trim(project)) IN ('home', 'users', 'yeshouyou')
+                              )
                         ) u
                         ORDER BY created_at DESC
                         LIMIT 3

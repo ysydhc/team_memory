@@ -133,6 +133,9 @@ class SearchOrchestrator:
         Otherwise, falls back to legacy vector/FTS search.
         """
         from team_memory.storage.database import get_session
+        from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
+        query = normalize_ephemeral_paths_in_query(query)
 
         # Classify query intent
         intent_start = time.monotonic()

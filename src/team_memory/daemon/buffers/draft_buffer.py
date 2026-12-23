@@ -6,11 +6,17 @@ Prevents data loss if hook scripts crash during execution.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
 import aiosqlite
+
+_SQLITE_TIMEOUT_SECONDS = 15.0
+_SQLITE_BUSY_TIMEOUT_MS = 15000
 
 # ---------------------------------------------------------------------------
 # SQL
@@ -55,21 +61,35 @@ class DraftBuffer:
     def __init__(self, db_path: str) -> None:
         self._db_path = db_path
         self._db: aiosqlite.Connection | None = None
+        self._write_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
     # Context manager
     # ------------------------------------------------------------------
 
     async def __aenter__(self) -> "DraftBuffer":
-        self._db = await aiosqlite.connect(self._db_path)
+        self._db = await aiosqlite.connect(self._db_path, timeout=_SQLITE_TIMEOUT_SECONDS)
         self._db.row_factory = aiosqlite.Row
-        await self._db.execute(_CREATE_TABLE)
-        # Migrate: add tm_id column if missing (existing DBs)
         try:
-            await self._db.execute(_ADD_TM_ID_COL)
-        except aiosqlite.OperationalError:
-            pass  # Column already exists
-        await self._db.commit()
+            await self._db.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
+            if self._db_path != ":memory:":
+                await self._db.execute("PRAGMA journal_mode=WAL")
+                await self._db.execute("PRAGMA synchronous=NORMAL")
+            await self._db.execute(_CREATE_TABLE)
+            # Migrate: add tm_id column if missing (existing DBs)
+            try:
+                await self._db.execute(_ADD_TM_ID_COL)
+            except aiosqlite.OperationalError:
+                pass  # Column already exists
+            await self._db.commit()
+        except BaseException:
+            try:
+                await self._db.rollback()
+            except Exception:
+                pass
+            await self._db.close()
+            self._db = None
+            raise
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
@@ -86,6 +106,21 @@ class DraftBuffer:
             raise RuntimeError("DraftBuffer is not connected. Use 'async with buf:'")
         return self._db
 
+    @asynccontextmanager
+    async def _write_tx(self) -> AsyncIterator[aiosqlite.Connection]:
+        """Serialize write transactions and rollback on any exception or cancellation."""
+        db = self._require_db()
+        async with self._write_lock:
+            try:
+                yield db
+                await db.commit()
+            except BaseException:
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
+                raise
+
     @staticmethod
     def _row_to_dict(row: aiosqlite.Row) -> dict[str, Any]:
         """Convert an aiosqlite.Row to a plain dict."""
@@ -94,6 +129,26 @@ class DraftBuffer:
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+
+    async def _create_draft_locked(
+        self,
+        db: aiosqlite.Connection,
+        project: str,
+        conversation_id: str | None,
+        content: str,
+        title: str = "",
+        source: str = "pipeline",
+    ) -> str:
+        draft_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        await db.execute(
+            """
+            INSERT INTO drafts (id, title, project, conversation_id, content, status, source, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+            """,
+            (draft_id, title, project, conversation_id, content, source, now, now),
+        )
+        return draft_id
 
     async def create_draft(
         self,
@@ -115,18 +170,15 @@ class DraftBuffer:
         Returns:
             The UUID string of the newly created draft.
         """
-        db = self._require_db()
-        draft_id = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
-        await db.execute(
-            """
-            INSERT INTO drafts (id, title, project, conversation_id, content, status, source, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
-            """,
-            (draft_id, title, project, conversation_id, content, source, now, now),
-        )
-        await db.commit()
-        return draft_id
+        async with self._write_tx() as db:
+            return await self._create_draft_locked(
+                db,
+                project,
+                conversation_id,
+                content,
+                title=title,
+                source=source,
+            )
 
     async def update_draft(self, draft_id: str, content: str) -> None:
         """Update the content of an existing draft.
@@ -138,17 +190,17 @@ class DraftBuffer:
         Raises:
             ValueError: If no draft with the given id exists.
         """
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        cursor = await db.execute(
-            """
-            UPDATE drafts SET content = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (content, now, draft_id),
-        )
-        await db.commit()
-        if cursor.rowcount == 0:
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                """
+                UPDATE drafts SET content = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (content, now, draft_id),
+            )
+            rowcount = cursor.rowcount
+        if rowcount == 0:
             raise ValueError(f"Draft '{draft_id}' not found")
 
     async def find_pending_by_title(self, title: str, project: str) -> str | None:
@@ -264,17 +316,17 @@ class DraftBuffer:
         Raises:
             ValueError: If no draft with the given id exists.
         """
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        cursor = await db.execute(
-            """
-            UPDATE drafts SET status = 'ready_to_publish', updated_at = ?
-            WHERE id = ?
-            """,
-            (now, draft_id),
-        )
-        await db.commit()
-        if cursor.rowcount == 0:
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                """
+                UPDATE drafts SET status = 'ready_to_publish', updated_at = ?
+                WHERE id = ?
+                """,
+                (now, draft_id),
+            )
+            rowcount = cursor.rowcount
+        if rowcount == 0:
             raise ValueError(f"Draft '{draft_id}' not found")
 
     async def mark_needs_refinement(self, draft_id: str) -> None:
@@ -286,17 +338,17 @@ class DraftBuffer:
         Raises:
             ValueError: If no draft with the given id exists.
         """
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        cursor = await db.execute(
-            """
-            UPDATE drafts SET status = 'needs_refinement', updated_at = ?
-            WHERE id = ?
-            """,
-            (now, draft_id),
-        )
-        await db.commit()
-        if cursor.rowcount == 0:
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                """
+                UPDATE drafts SET status = 'needs_refinement', updated_at = ?
+                WHERE id = ?
+                """,
+                (now, draft_id),
+            )
+            rowcount = cursor.rowcount
+        if rowcount == 0:
             raise ValueError(f"Draft '{draft_id}' not found")
 
     async def mark_published(self, draft_id: str) -> None:
@@ -310,17 +362,17 @@ class DraftBuffer:
         Raises:
             ValueError: If no draft with the given id exists.
         """
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        cursor = await db.execute(
-            """
-            UPDATE drafts SET status = 'published', updated_at = ?
-            WHERE id = ?
-            """,
-            (now, draft_id),
-        )
-        await db.commit()
-        if cursor.rowcount == 0:
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                """
+                UPDATE drafts SET status = 'published', updated_at = ?
+                WHERE id = ?
+                """,
+                (now, draft_id),
+            )
+            rowcount = cursor.rowcount
+        if rowcount == 0:
             raise ValueError(f"Draft '{draft_id}' not found")
 
     # ------------------------------------------------------------------
@@ -350,23 +402,31 @@ class DraftBuffer:
         Returns:
             The draft UUID (existing or newly created).
         """
-        db = self._require_db()
         project = project or "default"
-        existing = await self.find_pending_by_conversation(project, session_id)
-        if existing:
-            draft_id: str = existing[0]["id"]
-            old_content: str = existing[0].get("content", "")
-            new_content = f"{old_content}\n{content}" if old_content else content
-            now = datetime.now(timezone.utc).isoformat()
-            await db.execute(
-                "UPDATE drafts SET content = ?, updated_at = ? WHERE id = ?",
-                (new_content, now, draft_id),
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                """
+                SELECT * FROM drafts
+                WHERE status = 'pending' AND project = ? AND conversation_id = ?
+                ORDER BY created_at
+                """,
+                (project, session_id),
             )
-            await db.commit()
-            return draft_id
+            rows = await cursor.fetchall()
+            if rows:
+                existing_row = self._row_to_dict(rows[0])
+                draft_id: str = existing_row["id"]
+                old_content: str = existing_row.get("content", "")
+                new_content = f"{old_content}\n{content}" if old_content else content
+                now = datetime.now(timezone.utc).isoformat()
+                await db.execute(
+                    "UPDATE drafts SET content = ?, updated_at = ? WHERE id = ?",
+                    (new_content, now, draft_id),
+                )
+                return draft_id
 
-        # No existing draft — create one.
-        return await self.create_draft(project, session_id, content)
+            # No existing draft — create one inside the same locked transaction.
+            return await self._create_draft_locked(db, project, session_id, content)
 
     async def get_pending(self, session_id: str) -> list[dict[str, Any]]:
         """Return pending drafts for a given session (conversation_id).
@@ -407,16 +467,15 @@ class DraftBuffer:
         Args:
             session_id: Conversation / session identifier.
         """
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        await db.execute(
-            """
-            UPDATE drafts SET status = 'published', updated_at = ?
-            WHERE conversation_id = ? AND status = 'pending'
-            """,
-            (now, session_id),
-        )
-        await db.commit()
+        async with self._write_tx() as db:
+            await db.execute(
+                """
+                UPDATE drafts SET status = 'published', updated_at = ?
+                WHERE conversation_id = ? AND status = 'pending'
+                """,
+                (now, session_id),
+            )
 
     async def set_tm_id(self, draft_id: str, tm_id: str) -> None:
         """Store the PG experience id for a local draft.
@@ -428,12 +487,12 @@ class DraftBuffer:
             draft_id: The local buffer UUID of the draft.
             tm_id: The PG experience UUID returned by sink.draft_save().
         """
-        db = self._require_db()
         now = datetime.now(timezone.utc).isoformat()
-        cursor = await db.execute(
-            "UPDATE drafts SET tm_id = ?, updated_at = ? WHERE id = ?",
-            (tm_id, now, draft_id),
-        )
-        await db.commit()
-        if cursor.rowcount == 0:
+        async with self._write_tx() as db:
+            cursor = await db.execute(
+                "UPDATE drafts SET tm_id = ?, updated_at = ? WHERE id = ?",
+                (tm_id, now, draft_id),
+            )
+            rowcount = cursor.rowcount
+        if rowcount == 0:
             raise ValueError(f"Draft '{draft_id}' not found")

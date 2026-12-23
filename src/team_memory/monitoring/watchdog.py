@@ -26,6 +26,7 @@ class ServiceState:
     timeout: int = 10
     expected_status: int = 200
     consecutive_failures: int = 0
+    consecutive_degraded: int = 0
     last_check: float = 0.0
     last_ok: float = 0.0
     is_up: bool = True
@@ -91,6 +92,7 @@ class ServiceWatchdog:
             svc = self._services.get(key)
             if svc is not None and isinstance(svc_data, dict):
                 svc.consecutive_failures = int(svc_data.get("consecutive_failures", 0))
+                svc.consecutive_degraded = int(svc_data.get("consecutive_degraded", 0))
                 svc.last_check = float(svc_data.get("last_check", 0.0))
                 svc.last_ok = float(svc_data.get("last_ok", 0.0))
                 svc.is_up = bool(svc_data.get("is_up", True))
@@ -113,6 +115,7 @@ class ServiceWatchdog:
             "services": {
                 key: {
                     "consecutive_failures": svc.consecutive_failures,
+                    "consecutive_degraded": svc.consecutive_degraded,
                     "last_check": svc.last_check,
                     "last_ok": svc.last_ok,
                     "is_up": svc.is_up,
@@ -134,12 +137,13 @@ class ServiceWatchdog:
 
     async def check_service(self, svc: ServiceState) -> bool:
         """Probe a single service. Returns True if healthy."""
+        # Parse health JSON for degraded checks
+        degraded_checks: list[str] = []
+        severe_degraded = False
         try:
             client = self._get_http_client(svc.timeout)
             resp = await client.get(svc.url, timeout=svc.timeout)
             ok = resp.status_code == svc.expected_status
-            # Parse health JSON for degraded checks
-            degraded_checks: list[str] = []
             if ok and svc.name == "team-memory-web":
                 try:
                     data = resp.json()
@@ -153,10 +157,20 @@ class ServiceWatchdog:
                 try:
                     data = resp.json()
                     rw = data.get("refinement_worker", {})
-                    if rw and not rw.get("healthy", True):
-                        degraded_checks.append(f"refinement_worker: unhealthy (fails={rw.get('fail_count', 0)})")
+                    if isinstance(rw, dict) and rw:
+                        rw_consec = int(rw.get("consecutive_failures", 0) or 0)
+                        rw_unhealthy = (
+                            rw.get("healthy") is False
+                            or rw_consec >= self.config.watchdog_refinement_failure_threshold
+                        )
+                        if rw_unhealthy:
+                            degraded_checks.append(
+                                f"refinement_worker: unhealthy (fails={rw.get('fail_count', 0)}, "
+                                f"consecutive_failures={rw_consec})"
+                            )
+                            severe_degraded = True
                     maint = data.get("maintenance", {})
-                    if maint:
+                    if isinstance(maint, dict) and maint:
                         if not maint.get("janitor_running", True):
                             degraded_checks.append("janitor: not running")
                         if not maint.get("auto_dream_running", True):
@@ -166,6 +180,7 @@ class ServiceWatchdog:
         except Exception:
             ok = False
             degraded_checks = []
+            severe_degraded = False
 
         now = time.time()
         svc.last_check = now
@@ -180,6 +195,7 @@ class ServiceWatchdog:
                 self.alert_manager.clear_alert(f"{svc.name} degraded")
                 self.alert_manager.clear_alert(f"{svc.name} down")
             svc.consecutive_failures = 0
+            svc.consecutive_degraded = 0
             svc.is_up = True
             svc.last_ok = now
         elif ok and degraded_checks:
@@ -188,10 +204,25 @@ class ServiceWatchdog:
             svc.is_up = True
             svc.consecutive_failures = 0
             detail = "; ".join(degraded_checks)
-            logger.warning("Service %s degraded: %s", svc.name, detail)
-            await self._send_degraded_alert(svc, detail)
+            if severe_degraded:
+                svc.consecutive_degraded += 1
+                logger.warning(
+                    "Service %s severely degraded (%d/%d): %s",
+                    svc.name,
+                    svc.consecutive_degraded,
+                    self.config.watchdog_degraded_restart_cycles,
+                    detail,
+                )
+                await self._send_degraded_alert(svc, detail)
+                if svc.consecutive_degraded >= self.config.watchdog_degraded_restart_cycles:
+                    await self._handle_degraded_restart(svc, detail)
+            else:
+                svc.consecutive_degraded = 0
+                logger.warning("Service %s degraded: %s", svc.name, detail)
+                await self._send_degraded_alert(svc, detail)
         else:
             svc.consecutive_failures += 1
+            svc.consecutive_degraded = 0
             svc.is_up = False
             logger.warning(
                 "Service %s check failed (%d/%d)",
@@ -203,6 +234,31 @@ class ServiceWatchdog:
                 await self._handle_failure(svc)
 
         return ok
+
+    async def _handle_degraded_restart(self, svc: ServiceState, detail: str) -> None:
+        """Auto-restart a persistently degraded daemon (e.g., locked SQLite refinement_worker)."""
+        logger.critical(
+            "Service %s remained degraded for %d consecutive cycles (%s), attempting restart",
+            svc.name,
+            svc.consecutive_degraded,
+            detail,
+        )
+        await self.alert_manager.send_alert(
+            f"{svc.name} degraded_restart",
+            f"Degraded for {svc.consecutive_degraded} consecutive cycles ({detail}). Attempting restart.",
+            AlertSeverity.CRITICAL,
+        )
+        if self.config.restart_allowed:
+            restarted = await self._restart_service(svc)
+            if restarted:
+                svc.consecutive_degraded = 0
+                logger.info("Service %s degraded auto-restart initiated", svc.name)
+            else:
+                await self.alert_manager.send_alert(
+                    f"{svc.name} restart_failed",
+                    f"Auto-restart on degraded state failed ({detail}). Manual intervention required.",
+                    AlertSeverity.CRITICAL,
+                )
 
     async def _send_degraded_alert(self, svc: ServiceState, detail: str) -> None:
         """Send a WARNING alert for degraded checks (respects alert_cooldown)."""
@@ -242,6 +298,8 @@ class ServiceWatchdog:
             cmd = self.config.restart_web_cmd
         else:
             cmd = self.config.restart_daemon_cmd
+            if not cmd and os.uname().sysname == "Darwin":
+                cmd = f"launchctl kickstart -k gui/{os.getuid()}/com.teammemory.daemon"
 
         if not cmd:
             logger.warning("No restart command configured for %s", svc.name)
@@ -308,6 +366,7 @@ class ServiceWatchdog:
             name: {
                 "is_up": svc.is_up,
                 "consecutive_failures": svc.consecutive_failures,
+                "consecutive_degraded": svc.consecutive_degraded,
                 "last_ok": svc.last_ok,
             }
             for name, svc in self._services.items()

@@ -94,12 +94,24 @@ class PayloadCapture:
 
     async def start(self) -> None:
         """Initialize SQLite connection and create table."""
-        self._conn = sqlite3.connect(self._db_path, timeout=10.0)
-        self._conn.execute("PRAGMA busy_timeout=10000")
-        self._conn.execute(_CREATE_TABLE)
-        self._conn.execute(_CREATE_INDEX)
-        self._prune_old_rows()
-        self._conn.commit()
+        self._conn = sqlite3.connect(self._db_path, timeout=15.0)
+        try:
+            self._conn.execute("PRAGMA busy_timeout=15000")
+            if self._db_path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.execute(_CREATE_TABLE)
+            self._conn.execute(_CREATE_INDEX)
+            self._prune_old_rows()
+            self._conn.commit()
+        except BaseException:
+            try:
+                self._conn.rollback()
+            except Exception:
+                pass
+            self._conn.close()
+            self._conn = None
+            raise
         logger.info("PayloadCapture started (db=%s)", self._db_path)
 
     def _prune_old_rows(self) -> None:

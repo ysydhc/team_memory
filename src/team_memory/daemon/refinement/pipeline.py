@@ -6,6 +6,7 @@ conversation buffer, convergence detection, refinement, and TMSink calls.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -650,6 +651,9 @@ async def process_before_prompt(
             )
 
     # Retrieve experiences (skip if intent is wiki-only or short-circuited)
+    from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
+    search_query = normalize_ephemeral_paths_in_query(search_query)
     results: list[dict] = []
     if not short_circuited and intent in (IntentResult.EXPERIENCE, IntentResult.BOTH):
         raw_results = await sink.recall(
@@ -789,7 +793,8 @@ async def process_before_prompt(
 
     if metrics:
         source = _detect_source_pipeline(input_data)
-        metrics.record(
+        await asyncio.to_thread(
+            metrics.record,
             "hook_calls_total",
             1,
             {"source": source, "event": "before_prompt", "project": project or "unknown"},
@@ -1052,8 +1057,11 @@ async def process_after_response(
 
     if metrics:
         source = _detect_source_pipeline(input_data)
-        metrics.record(
-            "hook_calls_total", 1, {"source": source, "event": "after_response", "project": project or "unknown"}
+        await asyncio.to_thread(
+            metrics.record,
+            "hook_calls_total",
+            1,
+            {"source": source, "event": "after_response", "project": project or "unknown"},
         )
     return {
         "action": "draft_updated",

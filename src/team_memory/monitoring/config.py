@@ -46,6 +46,8 @@ class MonitoringConfig:
     watchdog_enabled: bool = True
     watchdog_interval: int = 60
     watchdog_max_failures: int = 3
+    watchdog_degraded_restart_cycles: int = 2
+    watchdog_refinement_failure_threshold: int = 20
     watchdog_restart_cooldown: int = 60
     watchdog_alert_cooldown: int = 300
     watchdog_log_file: str = "/tmp/tm-watchdog.log"
@@ -110,6 +112,8 @@ def load_monitoring_config(config_path: str | None = None) -> MonitoringConfig:
         watchdog_enabled=wd.get("enabled", True),
         watchdog_interval=wd.get("interval", 60),
         watchdog_max_failures=wd.get("max_failures", 3),
+        watchdog_degraded_restart_cycles=wd.get("degraded_restart_cycles", 2),
+        watchdog_refinement_failure_threshold=wd.get("refinement_failure_threshold", 20),
         watchdog_restart_cooldown=wd.get("restart_cooldown", 60),
         watchdog_alert_cooldown=wd.get("alert_cooldown", 300),
         watchdog_log_file=wd.get("log_file", "/tmp/tm-watchdog.log"),

@@ -49,8 +49,9 @@ def test_ensure_unified_api_key_writes_config_and_env(
     assert "TEAM_MEMORY_API_KEY=tm_test_unified_key" in env_file.read_text(encoding="utf-8")
 
 
-def test_run_db_migrations_invokes_alembic_upgrade() -> None:
+def test_run_db_migrations_invokes_alembic_upgrade(monkeypatch: pytest.MonkeyPatch) -> None:
     """run_db_migrations configures Alembic script_location and invokes command.upgrade."""
+    monkeypatch.delenv("TEAM_MEMORY_DATABASE__URL", raising=False)
     with patch("alembic.command.upgrade") as mock_upgrade:
         cli.run_db_migrations("postgresql+asyncpg://developer:devpass@localhost:5433/team_memory")
         assert mock_upgrade.called

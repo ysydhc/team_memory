@@ -410,7 +410,7 @@ class RefinementWorker:
         else:
             await self._buf.mark_published(session_id)
         if self._queue and hasattr(self._queue, "dequeue_by_session"):
-            self._queue.dequeue_by_session(session_id)
+            await asyncio.to_thread(self._queue.dequeue_by_session, session_id)
 
     async def _discard_draft(self, draft_id: str, experience_id: str | None = None) -> None:
         """Soft-delete any newly created PG orphan draft and mark local session 'skipped'."""
@@ -466,7 +466,7 @@ class RefinementWorker:
 
         # Step 1: Process queue retries FIRST (积压优先)
         if self._queue:
-            due_ops = self._queue.get_due_ops()
+            due_ops = await asyncio.to_thread(self._queue.get_due_ops)
             for op in due_ops:
                 op_id = op["id"]
                 try:
@@ -484,7 +484,7 @@ class RefinementWorker:
                             "published",
                             "skipped",
                         ):
-                            self._queue.dequeue(op_id)
+                            await asyncio.to_thread(self._queue.dequeue, op_id)
                             logger.info(
                                 "Queue op %s skipped — session %s already %s",
                                 op_id,
@@ -493,7 +493,7 @@ class RefinementWorker:
                             )
                             continue
                     await self._refine_one(draft)
-                    self._queue.dequeue(op_id)
+                    await asyncio.to_thread(self._queue.dequeue, op_id)
                     logger.info("Queue retry succeeded for %s", op_id)
                 except LLMUnavailableError:
                     logger.info(
@@ -505,7 +505,7 @@ class RefinementWorker:
                         self._discard_stats.get("deterministic_skipped", 0) + 1
                     )
                     await self._skip_session(draft["id"])
-                    self._queue.dequeue(op_id)
+                    await asyncio.to_thread(self._queue.dequeue, op_id)
                     logger.warning(
                         "Queue op %s deterministically rejected; session %s converged to skipped: %s",
                         op_id,
@@ -515,14 +515,19 @@ class RefinementWorker:
                 except Exception as retry_err:
                     retries = op["retries"] + 1
                     if retries >= self._queue.MAX_RETRIES:
-                        self._queue.mark_failed(op_id)
+                        await asyncio.to_thread(self._queue.mark_failed, op_id)
                         logger.error("Queue op %s permanently failed after %d retries", op_id, retries)
                         if self._cfg.fallback_on_failure:
                             await self._fallback_publish_from_payload(op["payload"], op["session_id"])
                     else:
                         backoff_idx = min(retries - 1, len(self._queue.BACKOFF_SECONDS) - 1)
                         backoff = self._queue.BACKOFF_SECONDS[backoff_idx]
-                        self._queue.bump_retry(op_id, str(retry_err)[:500], backoff)
+                        await asyncio.to_thread(
+                            self._queue.bump_retry,
+                            op_id,
+                            str(retry_err)[:500],
+                            backoff,
+                        )
 
         # Snapshot cross-DB metrics
         if self._metrics:
@@ -561,7 +566,7 @@ class RefinementWorker:
                     logger.info("Skipping learning card: %s", title[:50])
                     await self._buf.mark_published(draft_id)
                     if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                        self._queue.dequeue_by_session(draft_id)
+                        await asyncio.to_thread(self._queue.dequeue_by_session, draft_id)
                     continue
 
                 # Check for crash-recovery: skip_llm bypasses refine
@@ -609,7 +614,7 @@ class RefinementWorker:
                             raise RuntimeError(f"skip_llm draft_publish failed: {pub_res.get('message')}")
                         await self._buf.mark_published(draft_id)
                         if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                            self._queue.dequeue_by_session(draft_id)
+                            await asyncio.to_thread(self._queue.dequeue_by_session, draft_id)
                     except Exception:
                         logger.exception("skip_llm: failed to replay publish for %s, will retry next tick", draft_id)
                     continue
@@ -642,7 +647,8 @@ class RefinementWorker:
                     sl.error("refine_fail", session=draft_id, project=draft.get("project", "default"))
                     logger.exception("Failed to refine draft %s (traceback above)", draft_id)
                     if self._queue:
-                        self._queue.enqueue(
+                        await asyncio.to_thread(
+                            self._queue.enqueue,
                             op_type="refine",
                             session_id=draft_id,
                             payload={
@@ -701,7 +707,7 @@ class RefinementWorker:
                 logger.warning("Failed to increment used_count for experience %s", hit_id, exc_info=True)
             await self._buf.mark_published(draft_id)
             if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                self._queue.dequeue_by_session(draft_id)
+                await asyncio.to_thread(self._queue.dequeue_by_session, draft_id)
             logger.info(
                 "Merged draft %s into existing experience %s (dedup, similarity=%.4f)",
                 draft_id,
@@ -824,7 +830,8 @@ class RefinementWorker:
                             structured.get("title", "")[:60],
                         )
                         if self._metrics:
-                            self._metrics.record(
+                            await asyncio.to_thread(
+                                self._metrics.record,
                                 "quality_format_repaired",
                                 1,
                                 {"project": project, "fields": ",".join(repaired_fields)},
@@ -843,7 +850,8 @@ class RefinementWorker:
                     reason,
                 )
                 if self._metrics:
-                    self._metrics.record(
+                    await asyncio.to_thread(
+                        self._metrics.record,
                         "quality_rejected",
                         1,
                         {
@@ -852,7 +860,8 @@ class RefinementWorker:
                             "discard_category": discard_category,
                         },
                     )
-                    self._metrics.record(
+                    await asyncio.to_thread(
+                        self._metrics.record,
                         f"quality_discard_{discard_category}",
                         1,
                         {"project": project},
@@ -874,12 +883,14 @@ class RefinementWorker:
                     self._cfg.quality_min_score,
                 )
                 if self._metrics:
-                    self._metrics.record(
+                    await asyncio.to_thread(
+                        self._metrics.record,
                         "quality_score",
                         float(score),
                         {"project": project, "result": "rejected"},
                     )
-                    self._metrics.record(
+                    await asyncio.to_thread(
+                        self._metrics.record,
                         "quality_rejected",
                         1,
                         {"project": project, "reason": "below_threshold", "discard_category": "true_noise"},
@@ -892,7 +903,8 @@ class RefinementWorker:
 
             # Gate passed — record score
             if self._metrics:
-                self._metrics.record(
+                await asyncio.to_thread(
+                    self._metrics.record,
                     "quality_score",
                     float(score),
                     {"project": project, "result": "passed"},
@@ -984,14 +996,15 @@ class RefinementWorker:
         if self._metrics:
             title_str = structured.get("title", "")
             is_good = bool(title_str) and not title_str.startswith("Draft ") and len(title_str) > 3
-            self._metrics.record(
+            await asyncio.to_thread(
+                self._metrics.record,
                 "title_quality",
                 1.0 if is_good else 0.0,
                 {"project": project},
             )
         await self._buf.mark_published(draft_id)
         if self._queue and hasattr(self._queue, "dequeue_by_session"):
-            self._queue.dequeue_by_session(draft_id)
+            await asyncio.to_thread(self._queue.dequeue_by_session, draft_id)
         from team_memory.daemon.runtime.structured_logger import StructuredLogger
 
         sl = StructuredLogger(logger)
@@ -1290,16 +1303,7 @@ class RefinementWorker:
                 return
             await self._buf.mark_published(draft_id)
             if self._queue and hasattr(self._queue, "dequeue_by_session"):
-                self._queue.dequeue_by_session(draft_id)
-            # Clear stale refined_payload after fallback
-            try:
-                await self._buf._db.execute(
-                    "UPDATE sessions SET refined_payload=NULL WHERE id=?",
-                    (draft_id,),
-                )
-                await self._buf._db.commit()
-            except Exception:
-                pass
+                await asyncio.to_thread(self._queue.dequeue_by_session, draft_id)
             logger.warning(
                 "Fallback published draft %s without LLM refinement (experience_id=%s)",
                 draft_id,

@@ -90,6 +90,10 @@ class SearchPipeline(
         request: SearchRequest,
     ) -> SearchPipelineResult:
         """Execute the full search pipeline."""
+        from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
+        if request.query:
+            request.query = normalize_ephemeral_paths_in_query(request.query)
         start = time.monotonic()
         stage_metrics: dict[str, Any] = {}
         stage_counts: dict[str, Any] = {}

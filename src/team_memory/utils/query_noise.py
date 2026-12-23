@@ -201,6 +201,30 @@ _DEICTIC_FOLLOWUP_RE = re.compile(
 )
 
 
+_WORKTREE_PATH_RE = re.compile(
+    r"(?:[A-Za-z0-9_./~-]*/)?Work/worktrees/[^\s\"'`,;)\]]+",
+)
+_EPHEMERAL_TMP_PATH_RE = re.compile(
+    r"(?:/private/var/folders/[^\s\"'`,;)\]]+"
+    r"|/var/folders/[^\s\"'`,;)\]]+"
+    r"|/private/tmp/[^\s\"'`,;)\]]+"
+    r"|(?<![A-Za-z0-9_.-])/tmp/[^\s\"'`,;)\]]+)",
+)
+
+
+def normalize_ephemeral_paths_in_query(query: str) -> str:
+    """Normalize ephemeral temp/worktree paths in retrieval queries for cache & dedup reuse.
+
+    Replaces dynamic per-run paths such as ``/private/var/folders/...``, ``/tmp/...``,
+    and ``.../Work/worktrees/...`` with stable ``<TMP_PATH>`` / ``<WORKTREE>`` tokens.
+    """
+    if not query or not isinstance(query, str):
+        return query or ""
+    normalized = _WORKTREE_PATH_RE.sub("<WORKTREE>", query)
+    normalized = _EPHEMERAL_TMP_PATH_RE.sub("<TMP_PATH>", normalized)
+    return normalized
+
+
 def classify_noise_rule(prompt: str) -> NoiseReason | None:
     """Return NoiseReason.RULE if the prompt is high-confidence noise, else None.
 

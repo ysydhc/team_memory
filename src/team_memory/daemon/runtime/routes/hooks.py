@@ -11,6 +11,7 @@ POST /hooks/session_timeout_check
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -844,7 +845,8 @@ async def hook_archive(request: Request) -> dict[str, Any]:
 
     metrics = getattr(app.state, "metrics", None)
     if metrics:
-        metrics.record(
+        await asyncio.to_thread(
+            metrics.record,
             "hook_calls_total",
             1,
             {

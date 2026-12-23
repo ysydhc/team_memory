@@ -452,7 +452,10 @@ def create_app(config: DaemonConfig | None = None) -> FastAPI:
         _tm_settings = _load_tm_settings()
         _pg_url_clean = str(_tm_settings.database.url).replace("+asyncpg", "")
         metrics = MetricsCollector(db_path=db_path, pg_url=_pg_url_clean)
-        metrics.cleanup(retention_days=getattr(sqlite_maint_cfg, "metrics_retention_days", 7))
+        await asyncio.to_thread(
+            metrics.cleanup,
+            retention_days=getattr(sqlite_maint_cfg, "metrics_retention_days", 7),
+        )
         application.state.metrics = metrics
 
         # In-process health check / 进程内健康检查

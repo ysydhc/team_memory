@@ -55,6 +55,29 @@ _BUILTIN_SHORTHAND_ALIASES: dict[str, list[str]] = {
 _VALID_PROJECT_START_RE = re.compile(r"^[a-zA-Z0-9_]")
 _VALID_CANONICAL_PROJECT_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]*$")
 _INVALID_PROJECT_CHARS = frozenset("[]{}()=<>|;,'\"`")
+_HEX_HASH_PROJECT_RE = re.compile(r"^[0-9a-f]{24,}$", re.IGNORECASE)
+_GENERIC_FALLBACK_PROJECTS = frozenset({"home", "users", "yeshouyou"})
+
+
+def _is_generic_or_hash_project(leaf: str) -> bool:
+    """Return True if *leaf* is a hex hash directory or generic OS/home fallback name."""
+    low = leaf.strip().lower()
+    if not low:
+        return True
+    if _HEX_HASH_PROJECT_RE.match(low):
+        return True
+    if low in _GENERIC_FALLBACK_PROJECTS:
+        return True
+    os_user = (os.environ.get("USER") or "").strip().lower()
+    if os_user and os_user not in ("default", "root") and low == os_user:
+        return True
+    try:
+        home_path = Path.home()
+        if home_path.parent.name.lower() in ("users", "home") and low == home_path.name.lower():
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def is_valid_project_name(name: str | None) -> bool:
@@ -72,7 +95,9 @@ def is_valid_project_name(name: str | None) -> bool:
             leaf = leaf.rsplit(sep, 1)[-1].strip()
     if not leaf or not _VALID_PROJECT_START_RE.match(leaf):
         return False
-    return not any(ch in leaf for ch in _INVALID_PROJECT_CHARS)
+    if any(ch in leaf for ch in _INVALID_PROJECT_CHARS):
+        return False
+    return not _is_generic_or_hash_project(leaf)
 
 
 def _normalize_aliases_spec(raw: Any) -> dict[str, list[str]]:
@@ -455,17 +480,23 @@ def infer_project_name(cwd: str | None = None) -> str:
     # 1. .tm.toml
     tm_config = read_tm_toml(cwd)
     if tm_config and tm_config.get("name"):
-        return _normalize(tm_config["name"])
+        norm = _normalize(tm_config["name"])
+        if norm:
+            return norm
 
     # 2. Git repo name
     git_name = _git_repo_name(cwd)
     if git_name:
-        return _normalize(git_name)
+        norm = _normalize(git_name)
+        if norm:
+            return norm
 
     # 3. Directory basename
     dir_name = os.path.basename(os.path.abspath(cwd))
     if dir_name:
-        return _normalize(dir_name)
+        norm = _normalize(dir_name)
+        if norm:
+            return norm
 
     # Last resort
     return "default"

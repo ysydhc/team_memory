@@ -347,8 +347,11 @@ class SearchCache:
         reranker_signature: str = "none",
     ) -> str:
         """Create a tenant-prefixed cache key from query, tags, project, and user."""
+        from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
         tid = str(get_current_tenant_id())
-        parts = [f"tenant:{tid}", query.strip().lower()]
+        norm_query = normalize_ephemeral_paths_in_query(query or "").strip().lower()
+        parts = [f"tenant:{tid}", norm_query]
         if tags:
             parts.extend(sorted(tags))
         if project:
@@ -370,6 +373,8 @@ class SearchCache:
         embedding_provider: "EmbeddingProvider | None" = None,
     ) -> str:
         """Create a tenant- and model/dimension-prefixed key for query embeddings."""
+        from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
         tid = str(get_current_tenant_id())
         model_name = (
             getattr(embedding_provider, "model", None)
@@ -379,7 +384,8 @@ class SearchCache:
         dim = getattr(embedding_provider, "dimension", None)
         model_sig = f"{model_name}:{dim}" if (model_name or dim) else "default"
         model_hash = hashlib.md5(model_sig.encode()).hexdigest()[:8]
-        digest = hashlib.md5(text.strip().lower().encode()).hexdigest()
+        norm_text = normalize_ephemeral_paths_in_query(text or "").strip().lower()
+        digest = hashlib.md5(norm_text.encode()).hexdigest()
         return f"tenant:{tid}:emb:{model_hash}:{digest}"
 
     async def get(

@@ -110,7 +110,7 @@ class HealthCheck:
         if not self._pending_queue:
             return None
         try:
-            s = self._pending_queue.stats()
+            s = await asyncio.to_thread(self._pending_queue.stats)
             failed = s.get("failed", 0)
             if failed >= 3:
                 return f"PendingQueue has {failed} permanently failed ops"

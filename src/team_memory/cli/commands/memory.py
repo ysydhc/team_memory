@@ -68,11 +68,13 @@ def cmd_save(args: argparse.Namespace) -> None:
 
 def cmd_recall(args: argparse.Namespace) -> None:
     """POST /api/v1/mcp/recall."""
+    from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
     body: dict[str, Any] = {}
     if args.query is not None:
-        body["query"] = args.query
+        body["query"] = normalize_ephemeral_paths_in_query(args.query)
     if args.problem is not None:
-        body["problem"] = args.problem
+        body["problem"] = normalize_ephemeral_paths_in_query(args.problem)
     if args.file_path is not None:
         body["file_path"] = args.file_path
     if args.language is not None:

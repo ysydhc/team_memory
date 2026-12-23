@@ -726,6 +726,13 @@ async def op_recall(
     force_l2: bool = False,
 ) -> dict:
     """Unified read: route to solve/search/suggest mode based on input."""
+    from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
+
+    if query:
+        query = normalize_ephemeral_paths_in_query(query)
+    if problem:
+        problem = normalize_ephemeral_paths_in_query(problem)
+
     if include_archives is None:
         from team_memory.config import _default_include_archives
 
