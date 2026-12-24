@@ -366,6 +366,8 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
     # Ensure ContextVar is explicitly None to simulate standalone worker / CLI
     tok = set_current_tenant_id(None)
 
+    test_tenant_id = uuid.uuid4()
+    test_tid_str = str(test_tenant_id)
     exp_normal = uuid.uuid4()
     exp_verified = uuid.uuid4()
     exp_pinned = uuid.uuid4()
@@ -375,9 +377,32 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
     test_tag = f"test_wave1_attr_{uuid.uuid4().hex[:8]}"
 
     try:
-        # Seed test records under default tenant RLS
+        # Snapshot default-tenant feedback count to assert zero cross-tenant pollution
         async with get_session(PG_ASYNC_URL, tenant_id=DEFAULT_TID_STR) as session:
+            default_fb_before = int(
+                (
+                    await session.execute(
+                        sa_text(
+                            "SELECT COUNT(*) FROM experience_feedbacks WHERE tenant_id = :tid"
+                        ),
+                        {"tid": DEFAULT_TENANT_ID},
+                    )
+                ).scalar()
+                or 0
+            )
+
+        # Seed isolated test tenant and test records under FORCE RLS
+        async with get_session(PG_ASYNC_URL, tenant_id=test_tid_str) as session:
             now = datetime.now(timezone.utc)
+            await session.execute(
+                sa_text(
+                    """
+                    INSERT INTO tenants (id, slug, name, settings_json)
+                    VALUES (:id, :slug, :name, '{}'::jsonb)
+                    """
+                ),
+                {"id": test_tenant_id, "slug": test_tag, "name": f"Test {test_tag}"},
+            )
             for eid, title, pinned, tier in (
                 (exp_normal, f"{test_tag}_normal", False, "auto_extract"),
                 (exp_verified, f"{test_tag}_verified", False, "verified"),
@@ -405,7 +430,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
                     ),
                     {
                         "id": eid,
-                        "tid": DEFAULT_TENANT_ID,
+                        "tid": test_tenant_id,
                         "title": title,
                         "now": now,
                         "pinned": pinned,
@@ -429,7 +454,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
                     ),
                     {
                         "id": sl_id,
-                        "tid": DEFAULT_TENANT_ID,
+                        "tid": test_tenant_id,
                         "q": f"{test_tag} positive query",
                         "rids": json.dumps([{"id": str(exp_normal), "score": 0.9}]),
                         "now": now,
@@ -461,7 +486,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
                     ),
                     {
                         "id": sl_id,
-                        "tid": DEFAULT_TENANT_ID,
+                        "tid": test_tenant_id,
                         "q": f"{test_tag} unused high-rel query",
                         "rids": neg_rids,
                         "now": now,
@@ -489,7 +514,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
             )
 
         # --- Step A: ResponseBuffer.sync_to_search_log under FORCE RLS ---
-        buf = ResponseBuffer(dsn=PG_RAW_URL)
+        buf = ResponseBuffer(dsn=PG_RAW_URL, tenant_id=test_tid_str)
         try:
             await buf.sync_to_search_log(
                 str(rb_id),
@@ -501,7 +526,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
         finally:
             await buf.close()
 
-        async with get_session(PG_ASYNC_URL, tenant_id=DEFAULT_TID_STR) as session:
+        async with get_session(PG_ASYNC_URL, tenant_id=test_tid_str) as session:
             sl_row = (
                 await session.execute(
                     sa_text(
@@ -526,6 +551,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
             relevance_score=0.85,
             was_used=True,
             search_log_id=str(sl_pos_ids[0]),
+            tenant_id=test_tid_str,
         )
         r2 = await record_implicit_positive_feedback(
             db_url=PG_ASYNC_URL,
@@ -535,6 +561,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
             relevance_score=0.82,
             was_used=True,
             search_log_id=str(sl_pos_ids[1]),
+            tenant_id=test_tid_str,
         )
         r3 = await record_implicit_positive_feedback(
             db_url=PG_ASYNC_URL,
@@ -544,6 +571,7 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
             relevance_score=0.9,
             was_used=True,
             search_log_id=str(sl_pos_ids[2]),
+            tenant_id=test_tid_str,
         )
         assert r1["recorded"] == 1
         assert r2["recorded"] == 1
@@ -555,13 +583,14 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
             db_url=PG_ASYNC_URL,
             contradicted_ids=[str(exp_normal), str(exp_verified), str(exp_pinned)],
             search_log_id=str(sl_pos_ids[0]),
+            tenant_id=test_tid_str,
         )
         assert contra_res["marked_stale"] == 1
         assert contra_res["warned_protected"] == 2
 
         # --- Step D: Implicit negative feedback under FORCE RLS (with verified & pinned exemption) ---
         # Note: sl_pos_ids[0] has was_used=True for exp_normal, so clear its was_used to isolate neg scan
-        async with get_session(PG_ASYNC_URL, tenant_id=DEFAULT_TID_STR) as session:
+        async with get_session(PG_ASYNC_URL, tenant_id=test_tid_str) as session:
             await session.execute(
                 sa_text("UPDATE search_logs SET was_used = NULL WHERE id = :id"),
                 {"id": sl_pos_ids[0]},
@@ -572,12 +601,13 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
             min_recalls=5,
             daily_cap=2,
             weekly_cap=2,
+            tenant_id=test_tid_str,
         )
-        assert neg_res["recorded"] >= 1
-        assert neg_res["skipped_protected"] >= 2
+        assert neg_res["recorded"] == 1
+        assert neg_res["skipped_protected"] == 2
 
-        # Verify final DB state for all 3 experiences under RLS
-        async with get_session(PG_ASYNC_URL, tenant_id=DEFAULT_TID_STR) as session:
+        # Verify final DB state for all 3 experiences under isolated tenant RLS
+        async with get_session(PG_ASYNC_URL, tenant_id=test_tid_str) as session:
             rows = (
                 await session.execute(
                     sa_text(
@@ -602,6 +632,21 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
                 )
             ).scalar()
 
+        # Verify default tenant experience_feedbacks was untouched
+        async with get_session(PG_ASYNC_URL, tenant_id=DEFAULT_TID_STR) as session:
+            default_fb_after = int(
+                (
+                    await session.execute(
+                        sa_text(
+                            "SELECT COUNT(*) FROM experience_feedbacks WHERE tenant_id = :tid"
+                        ),
+                        {"tid": DEFAULT_TENANT_ID},
+                    )
+                ).scalar()
+                or 0
+            )
+        assert default_fb_after == default_fb_before
+
         # exp_normal: +2 positive (capped), +1 negative, marked possibly_stale
         assert state[exp_normal] == (2, 1, "possibly_stale")
         assert fb_count == 3  # 2 positive + 1 negative
@@ -610,27 +655,29 @@ async def test_native_pg_rls_end_to_end_writeback_and_guardrails() -> None:
         assert state[exp_pinned] == (0, 0, "fresh")
 
     finally:
-        # Clean up all temporary test rows
+        # Clean up isolated test tenant and all temporary test rows
         try:
-            async with get_session(PG_ASYNC_URL, tenant_id=DEFAULT_TID_STR) as session:
+            async with get_session(PG_ASYNC_URL, tenant_id=test_tid_str) as session:
                 await session.execute(
                     sa_text("DELETE FROM response_buffer WHERE id = :id"),
                     {"id": rb_id},
                 )
-                for sl_id in sl_pos_ids + sl_neg_ids:
-                    await session.execute(
-                        sa_text("DELETE FROM search_logs WHERE id = :id"),
-                        {"id": sl_id},
-                    )
-                for eid in (exp_normal, exp_verified, exp_pinned):
-                    await session.execute(
-                        sa_text("DELETE FROM experience_feedbacks WHERE experience_id = :eid"),
-                        {"eid": eid},
-                    )
-                    await session.execute(
-                        sa_text("DELETE FROM experiences WHERE id = :eid"),
-                        {"eid": eid},
-                    )
+                await session.execute(
+                    sa_text("DELETE FROM experience_feedbacks WHERE tenant_id = :tid"),
+                    {"tid": test_tenant_id},
+                )
+                await session.execute(
+                    sa_text("DELETE FROM search_logs WHERE tenant_id = :tid"),
+                    {"tid": test_tenant_id},
+                )
+                await session.execute(
+                    sa_text("DELETE FROM experiences WHERE tenant_id = :tid"),
+                    {"tid": test_tenant_id},
+                )
+                await session.execute(
+                    sa_text("DELETE FROM tenants WHERE id = :tid"),
+                    {"tid": test_tenant_id},
+                )
         finally:
             await close_db()
             reset_current_tenant_id(tok)
