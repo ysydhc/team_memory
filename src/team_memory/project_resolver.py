@@ -460,6 +460,28 @@ def normalize_project_name(name: str) -> str:
     return canonicalize_project_name(name)
 
 
+def sanitize_project_name(project: str | None, *, fallback: str = "default") -> str:
+    """Normalize *project* and fall back to *fallback* if empty, invalid, or a >=24-char hex hash."""
+    if not project or not isinstance(project, str):
+        return fallback
+    stripped = project.strip()
+    if not stripped:
+        return fallback
+    if stripped == "*":
+        return "*"
+    if stripped.lower() == "all":
+        return "all"
+    if not is_valid_project_name(stripped):
+        return fallback
+    resolved = resolve_alias(stripped)
+    if resolved and is_valid_project_name(resolved):
+        norm = canonicalize_project_name(resolved)
+        if norm:
+            return norm
+    norm = canonicalize_project_name(stripped)
+    return norm or fallback
+
+
 # ---------------------------------------------------------------------------
 # Core inference
 # ---------------------------------------------------------------------------
@@ -668,7 +690,9 @@ def resolve_multi_root_project(
     """
     # 1. Explicit config_project override
     if config_project and config_project != "default":
-        return (normalize_project_name(config_project), True)
+        norm_cfg = normalize_project_name(config_project)
+        if norm_cfg and norm_cfg != "default":
+            return (norm_cfg, True)
 
     # 2. Candidate roots (non-empty)
     candidate_roots = [r.strip() for r in (workspace_roots or []) if r and r.strip()]
@@ -742,7 +766,9 @@ def resolve_multi_root_project(
 
     # 6. Sticky session project
     if sticky_project and sticky_project != "default":
-        return (normalize_project_name(sticky_project), False)
+        norm_sticky = normalize_project_name(sticky_project)
+        if norm_sticky and norm_sticky != "default":
+            return (norm_sticky, False)
 
     # 7. Multi-root fallback to first root
     if candidate_roots:

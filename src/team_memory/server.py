@@ -363,8 +363,14 @@ def _resolve_project(project: str | None) -> str | None:
 
     When a project is given, normalize it through the alias registry
     so that historical names (e.g. ``team_doc``) resolve to the canonical
-    name (e.g. ``team_memory``).
+    name (e.g. ``team_memory``). Invalid tokens such as 24+ hex hashes or
+    generic home directories safely fall back to the inferred project or ``default``.
     """
+    from team_memory.project_resolver import is_valid_project_name
+
+    fallback_inferred = (
+        _inferred_project if _inferred_project and is_valid_project_name(_inferred_project) else None
+    )
     if project:
         try:
             from team_memory.utils.project import normalize_project_name
@@ -373,9 +379,11 @@ def _resolve_project(project: str | None) -> str | None:
             if normalized:
                 return normalized
         except Exception:
-            pass
-        return project
-    return _inferred_project or None
+            if is_valid_project_name(project):
+                return project
+        # Rejected by validator (e.g. 32-char hex hash or generic home/user dir)
+        return fallback_inferred or "default"
+    return fallback_inferred
 
 
 # ============================================================

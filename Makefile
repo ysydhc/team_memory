@@ -318,7 +318,14 @@ hooks-install:  ## 安装 Git hooks（post-commit 自动更新任务）
 
 daemon-start:    ## Start TM Daemon (launchd on macOS if plist exists, background process otherwise)
 	@if [ "$$(uname)" = "Darwin" ] && [ -f "$$HOME/Library/LaunchAgents/com.teammemory.daemon.plist" ] && command -v launchctl >/dev/null 2>&1; then \
-		launchctl load "$$HOME/Library/LaunchAgents/com.teammemory.daemon.plist"; \
+		UID_NUM=$$(id -u); \
+		if launchctl print "gui/$$UID_NUM/com.teammemory.daemon" >/dev/null 2>&1; then \
+			launchctl kickstart -k "gui/$$UID_NUM/com.teammemory.daemon"; \
+			echo "  ✔ TM Daemon started via launchctl kickstart"; \
+		else \
+			launchctl bootstrap "gui/$$UID_NUM" "$$HOME/Library/LaunchAgents/com.teammemory.daemon.plist" 2>/dev/null || launchctl load "$$HOME/Library/LaunchAgents/com.teammemory.daemon.plist"; \
+			echo "  ✔ TM Daemon started via launchd"; \
+		fi; \
 	else \
 		if [ -f /tmp/tm-daemon.pid ] && kill -0 "$$(cat /tmp/tm-daemon.pid 2>/dev/null)" 2>/dev/null; then \
 			echo "  ℹ TM Daemon already running (PID $$(cat /tmp/tm-daemon.pid))"; \

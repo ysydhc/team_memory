@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -17,12 +18,27 @@ from team_memory.storage.models import Archive, ArchiveExperienceLink, Experienc
 
 logger = logging.getLogger("team_memory.services.maintenance.janitor")
 
+_PLACEHOLDER_ARCHIVE_TITLE_RE = re.compile(r"^(?:Draft\s+[0-9a-fA-F]{6,}|Untitled(?:\s+Archive)?)$", re.IGNORECASE)
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    """Normalize a datetime to timezone-aware UTC for safe comparisons."""
+    if not isinstance(dt, datetime):
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
 
 class JanitorArchiveMixin:
     """Mixin providing archive normalization, deduplication, and link cleanup."""
 
     async def maintain_archives(self, project: str | None = None) -> dict:
         """Maintain archive quality: normalize types/projects, deduplicate, handle stale drafts, clean links.
+
+        Stale ``status='draft'`` archives older than ``archive_draft_promote_days`` (default 7d):
+          - Incomplete / hollow drafts (``solution_doc`` shorter than ``archive_draft_min_solution_chars``
+            or empty/placeholder title) are safely soft-deleted (``status = 'deleted'``).
+          - Complete drafts (``len(solution_doc) >= min_solution_chars`` and valid title) are
+            auto-promoted to ``status = 'published'`` so they don't linger indefinitely.
 
         Args:
             project: Optional project filter.
@@ -31,12 +47,11 @@ class JanitorArchiveMixin:
             Dict with archive maintenance statistics.
         """
         draft_promote_days = int(self._get_config("archive_draft_promote_days", 7))
-        draft_purge_days = int(self._get_config("archive_draft_purge_days", 14))
+        min_sol_chars = int(self._get_config("archive_draft_min_solution_chars", 120))
         semantic_threshold = float(self._get_config("archive_dedup_threshold", 0.92))
 
         now = _utcnow()
         promote_cutoff = now - timedelta(days=draft_promote_days)
-        purge_cutoff = now - timedelta(days=draft_purge_days)
 
         async with self._session() as session:
             arch_query = select(Archive).where(Archive.status != "deleted")
@@ -46,7 +61,9 @@ class JanitorArchiveMixin:
             archives = [
                 a
                 for a in arch_result.scalars().all()
-                if isinstance(getattr(a, "title", None), str) and isinstance(getattr(a, "solution_doc", None), str)
+                if isinstance(getattr(a, "title", None), (str, type(None)))
+                and isinstance(getattr(a, "solution_doc", None), (str, type(None)))
+                and (getattr(a, "id", None) is not None or getattr(a, "status", None) is not None)
             ]
 
             normalized_type_count = 0
@@ -76,13 +93,14 @@ class JanitorArchiveMixin:
             #    so unique constraint uq_archives_title_project is never violated during flush.
             by_project: dict[str, list[Archive]] = {}
             for arch in archives:
-                created_at = getattr(arch, "created_at", None)
-                sol_text = (arch.solution_doc or "").strip()
-                if getattr(arch, "status", None) == "draft" and isinstance(created_at, datetime):
-                    if (created_at < purge_cutoff and len(sol_text) < 120) or (
-                        created_at < promote_cutoff and len(sol_text) < 120
-                    ):
-                        await session.delete(arch)
+                created_at = _as_utc(getattr(arch, "created_at", None))
+                title_text = (getattr(arch, "title", None) or "").strip()
+                sol_text = (getattr(arch, "solution_doc", None) or "").strip()
+                is_hollow_title = len(title_text) < 5 or bool(_PLACEHOLDER_ARCHIVE_TITLE_RE.match(title_text))
+                if getattr(arch, "status", None) == "draft" and created_at is not None and created_at < promote_cutoff:
+                    if len(sol_text) < min_sol_chars or is_hollow_title:
+                        arch.status = "deleted"
+                        arch.updated_at = now
                         purged_stub_draft_count += 1
                         continue
                 canon_proj = normalize_project_name(getattr(arch, "project", None)) or "default"
@@ -94,8 +112,8 @@ class JanitorArchiveMixin:
                     key=lambda a: (
                         1 if getattr(a, "status", "") == "published" else 0,
                         len((getattr(a, "solution_doc", "") or "").strip()),
-                        getattr(a, "updated_at", None)
-                        or getattr(a, "created_at", None)
+                        _as_utc(getattr(a, "updated_at", None))
+                        or _as_utc(getattr(a, "created_at", None))
                         or datetime.min.replace(tzinfo=timezone.utc),
                     ),
                     reverse=True,
@@ -140,11 +158,11 @@ class JanitorArchiveMixin:
                     arch.project = canon_proj
                     normalized_project_count += 1
 
-                created_at = getattr(arch, "created_at", None)
-                if getattr(arch, "status", None) == "draft" and isinstance(created_at, datetime):
+                created_at = _as_utc(getattr(arch, "created_at", None))
+                if getattr(arch, "status", None) == "draft" and created_at is not None:
                     sol_text = (arch.solution_doc or "").strip()
                     ov_text = (getattr(arch, "overview", "") or "").strip()
-                    if created_at < promote_cutoff and len(sol_text) >= 120:
+                    if created_at < promote_cutoff and len(sol_text) >= min_sol_chars:
                         if not ov_text:
                             arch.overview = sol_text[:200]
                         arch.status = "published"
@@ -155,7 +173,7 @@ class JanitorArchiveMixin:
 
             logger.info(
                 "Archive maintenance completed: normalized_types=%d, normalized_projects=%d, "
-                "promoted_drafts=%d, purged_stub_drafts=%d, deduped=%d, dangling_links_removed=%d",
+                "promoted_drafts=%d, expired_stub_drafts=%d, deduped=%d, dangling_links_removed=%d",
                 normalized_type_count,
                 normalized_project_count,
                 promoted_draft_count,
@@ -169,6 +187,7 @@ class JanitorArchiveMixin:
                 "normalized_project_count": normalized_project_count,
                 "promoted_draft_count": promoted_draft_count,
                 "purged_stub_draft_count": purged_stub_draft_count,
+                "expired_draft_count": purged_stub_draft_count,
                 "deduped_archive_count": deduped_archive_count,
                 "dangling_links_removed": dangling_links_removed,
                 "project": project,

@@ -684,8 +684,8 @@ class ConversationBuffer:
                 )
             return len(rows)
 
-    async def expire_zombie_active_sessions(self, max_age_days: int = 7) -> int:
-        """Mark active sessions older than max_age_days with 0 assistant replies as 'skipped'."""
+    async def expire_zombie_active_sessions(self, max_age_days: float = 7) -> int:
+        """Mark active sessions older than max_age_days with 0 assistant replies as 'expired'."""
         async with self._write_tx() as db:
             rows = await db.execute_fetchall(
                 """
@@ -704,7 +704,7 @@ class ConversationBuffer:
             now = datetime.now(timezone.utc).isoformat()
             for row in rows:
                 await db.execute(
-                    "UPDATE sessions SET status='skipped', updated_at=? WHERE id=?",
+                    "UPDATE sessions SET status='expired', refined_payload=NULL, updated_at=? WHERE id=?",
                     (now, row[0]),
                 )
             return len(rows)

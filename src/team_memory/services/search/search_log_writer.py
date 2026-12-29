@@ -387,6 +387,9 @@ class SearchLogWriter:
         quality/usage stats can exclude them; ``noise_reason`` is 'rule' or 'llm'.
         """
         try:
+            from team_memory.project_resolver import sanitize_project_name
+
+            project = sanitize_project_name(project, fallback="default")
             pool = await self._ensure_pool()
             log_id = uuid.uuid4()
             now = datetime.now(timezone.utc)

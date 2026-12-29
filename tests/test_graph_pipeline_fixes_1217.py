@@ -221,7 +221,7 @@ class TestHollowDraftZombieAndProbes:
 
             expired = await buf.expire_zombie_active_sessions(max_age_days=7)
             assert expired == 1
-            assert (await buf.get_session("zombie-old"))["status"] == "skipped"
+            assert (await buf.get_session("zombie-old"))["status"] == "expired"
             assert (await buf.get_session("active-recent"))["status"] == "active"
             assert (await buf.get_session("active-with-reply"))["status"] == "active"
 

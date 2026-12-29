@@ -370,7 +370,7 @@ def bootstrap(
         from team_memory.services.maintenance.janitor import MemoryJanitor
         from team_memory.services.maintenance.janitor_scheduler import JanitorScheduler
 
-        janitor = MemoryJanitor(db_url=db_url, config=settings.janitor)
+        janitor = MemoryJanitor(db_url=db_url, config=settings.janitor, embedding_provider=embedding)
         janitor_scheduler = JanitorScheduler(janitor=janitor, config=settings.janitor)
 
         # Start scheduler if background tasks are enabled

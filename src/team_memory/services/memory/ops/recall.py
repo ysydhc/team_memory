@@ -660,7 +660,12 @@ async def _maybe_write_search_log(
                 extra_kwargs["is_noise"] = True
                 extra_kwargs["noise_reason"] = "rule"
 
-    effective_project = _infer_recall_project(None, project, query_text=query)
+    from team_memory.project_resolver import sanitize_project_name
+
+    effective_project = sanitize_project_name(
+        _infer_recall_project(None, project, query_text=query),
+        fallback="default",
+    )
     if results and effective_project in ("default", "team_memory"):
         top_r = results[0] if isinstance(results[0], dict) else {}
         top_proj = top_r.get("project") or (

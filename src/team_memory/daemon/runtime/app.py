@@ -512,6 +512,7 @@ def create_app(config: DaemonConfig | None = None) -> FastAPI:
             finished_sessions_retention_days=getattr(sqlite_maint_cfg, "finished_sessions_retention_days", 30),
             terminal_payload_retention_hours=getattr(sqlite_maint_cfg, "terminal_payload_retention_hours", 72),
             empty_active_retention_hours=getattr(sqlite_maint_cfg, "empty_active_retention_hours", 24),
+            zombie_active_retention_days=getattr(sqlite_maint_cfg, "zombie_active_retention_days", 7),
             failed_ops_retention_days=getattr(sqlite_maint_cfg, "failed_ops_retention_days", 7),
             capture_retention_days=getattr(sqlite_maint_cfg, "capture_retention_days", 7),
             capture_max_rows_per_endpoint=getattr(sqlite_maint_cfg, "capture_max_rows_per_endpoint", 100),

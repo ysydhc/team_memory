@@ -94,3 +94,21 @@ class JanitorConfig:
 
     llm_usage_logs_retention_days: int = 90
     """TTL (days) for llm_usage_logs rows before automatic janitor cleanup."""
+
+    archive_draft_promote_days: int = 7
+    """Days after which complete archive drafts (>= min solution chars) auto-promote to published."""
+
+    archive_draft_purge_days: int = 14
+    """Hard TTL (days) for incomplete/stub archive drafts."""
+
+    archive_draft_min_solution_chars: int = 120
+    """Minimum solution_doc character length for an archive draft to qualify for auto-promotion."""
+
+    embedding_backfill_enabled: bool = True
+    """Whether Janitor automatically backfills missing embeddings for experiences and archives."""
+
+    embedding_backfill_batch_limit: int = 20
+    """Maximum rows per table (experiences / archives) backfilled per janitor pass."""
+
+    embedding_backfill_interval_minutes: int = 15
+    """Periodic interval (minutes) for lightweight missing-embedding sweep in JanitorScheduler."""

@@ -66,12 +66,15 @@ async def write_search_log(
         The search_log_id (UUID string) on success, None on failure.
     """
     try:
+        from team_memory.project_resolver import sanitize_project_name
+
+        safe_project = sanitize_project_name(project, fallback="default")
         async with get_session(db_url) as session:
             repo = SearchLogRepository(session)
             create_kwargs: dict = {
                 "query": query,
                 "intent_type": intent_type,
-                "project": project,
+                "project": safe_project,
                 "source": source,
                 "result_ids": result_ids,
             }

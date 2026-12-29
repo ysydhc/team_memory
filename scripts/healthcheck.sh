@@ -145,23 +145,56 @@ if [ "${EMB_PROVIDER}" = "ollama" ]; then
         FAILURES=$((FAILURES + 1))
     fi
 else
-    MODELS_URL="${EMB_BASE_URL%/}/models"
+    EMBED_URL="${EMB_BASE_URL%/}/embeddings"
+    EMBED_PAYLOAD=$("${_TM_PYTHON}" -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "input": "ping", "encoding_format": "float"}))' "${EMB_MODEL}" 2>/dev/null || printf '{"model":"%s","input":"ping","encoding_format":"float"}' "${EMB_MODEL}")
+    EMBED_BODY_FILE="$(mktemp /tmp/tm-health-emb.XXXXXX 2>/dev/null || echo /tmp/tm-health-emb.$$)"
     if [ -n "${EMB_API_KEY}" ]; then
-        MODELS_RESP=$(curl -sf --max-time 5 -H "Authorization: Bearer ${EMB_API_KEY}" "${MODELS_URL}" 2>/dev/null)
+        EMBED_HTTP_CODE=$(curl -sS --max-time 6 -o "${EMBED_BODY_FILE}" -w '%{http_code}' \
+            -X POST "${EMBED_URL}" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer ${EMB_API_KEY}" \
+            -d "${EMBED_PAYLOAD}" 2>/dev/null || echo "000")
     else
-        MODELS_RESP=$(curl -sf --max-time 5 "${MODELS_URL}" 2>/dev/null)
+        EMBED_HTTP_CODE=$(curl -sS --max-time 6 -o "${EMBED_BODY_FILE}" -w '%{http_code}' \
+            -X POST "${EMBED_URL}" \
+            -H "Content-Type: application/json" \
+            -d "${EMBED_PAYLOAD}" 2>/dev/null || echo "000")
     fi
 
-    if [ -n "${MODELS_RESP}" ]; then
-        if echo "${MODELS_RESP}" | grep -q "\"id\":\"${EMB_MODEL}\""; then
-            echo "OK (provider: ${EMB_PROVIDER}, model: ${EMB_MODEL})"
-        else
-            echo "OK (provider: ${EMB_PROVIDER}, endpoint reachable, model: ${EMB_MODEL})"
-        fi
+    if [ "${EMBED_HTTP_CODE}" = "200" ]; then
+        EMBED_VALID=$("${_TM_PYTHON}" -c '
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
+        d = json.load(f)
+    data = d.get("data")
+    vec = data[0].get("embedding") if isinstance(data, list) and data and isinstance(data[0], dict) else None
+    if isinstance(vec, list) and len(vec) > 0:
+        print("OK:" + str(len(vec)))
+    else:
+        print("INVALID")
+except Exception:
+    print("INVALID")
+' "${EMBED_BODY_FILE}" 2>/dev/null || echo "INVALID")
+        case "${EMBED_VALID}" in
+            OK:*)
+                EMBED_DIMS="${EMBED_VALID#OK:}"
+                echo "OK (provider: ${EMB_PROVIDER}, model: ${EMB_MODEL}, dim: ${EMBED_DIMS}, probe: POST /embeddings)"
+                ;;
+            *)
+                echo "FAIL  (provider: ${EMB_PROVIDER}, HTTP 200 but invalid embedding payload from ${EMBED_URL})"
+                FAILURES=$((FAILURES + 1))
+                ;;
+        esac
+    elif [ "${EMBED_HTTP_CODE}" = "401" ] || [ "${EMBED_HTTP_CODE}" = "403" ]; then
+        echo "FAIL  (provider: ${EMB_PROVIDER}, HTTP ${EMBED_HTTP_CODE} Unauthorized at ${EMBED_URL} — check API key in .env)"
+        FAILURES=$((FAILURES + 1))
     else
-        echo "FAIL  (provider: ${EMB_PROVIDER} endpoint unreachable at ${MODELS_URL})"
+        EMBED_ERR=$(head -c 120 "${EMBED_BODY_FILE}" 2>/dev/null | tr '\n' ' ')
+        echo "FAIL  (provider: ${EMB_PROVIDER}, HTTP ${EMBED_HTTP_CODE} at ${EMBED_URL}${EMBED_ERR:+: ${EMBED_ERR}})"
         FAILURES=$((FAILURES + 1))
     fi
+    rm -f "${EMBED_BODY_FILE}"
 fi
 
 # 3. Redis (optional)
@@ -238,9 +271,18 @@ fi
 printf "  %-22s" "Web (port ${PORT}):"
 HEALTH_RESP=$(curl -sf --max-time 8 "${WEB_URL}/health" 2>/dev/null)
 if [ $? -eq 0 ]; then
-    STATUS=$(echo "$HEALTH_RESP" | "${_TM_PYTHON}" -c \
-        "import sys,json; print(json.loads(sys.stdin.read()).get('status','ok'))" \
-        2>/dev/null)
+    STATUS=$(echo "$HEALTH_RESP" | "${_TM_PYTHON}" -c "
+import sys, json
+d = json.loads(sys.stdin.read())
+st = d.get('status', 'ok')
+eh = (d.get('checks') or {}).get('embedding_health') or {}
+eh_st = eh.get('status')
+if eh_st in ('degraded', 'down'):
+    err = eh.get('error', '')
+    print(f'{st} (WARN: web embedding_health={eh_st}' + (f': {err}' if err else '') + ')')
+else:
+    print(st)
+" 2>/dev/null)
     echo "${STATUS:-OK}"
 else
     echo "FAIL  (run: python -m team_memory.web.app)"

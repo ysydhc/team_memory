@@ -46,6 +46,7 @@ class JanitorScheduler:
         self._janitor = janitor
         self._config = config
         self._task: asyncio.Task | None = None
+        self._backfill_task: asyncio.Task | None = None
         self._running = False
         self._state_file: Path | None = Path(state_file) if state_file else None
         self._initial_delay_seconds = initial_delay_seconds
@@ -122,6 +123,9 @@ class JanitorScheduler:
 
         self._running = True
         self._task = asyncio.create_task(self._run_loop())
+        backfill_enabled = self._get_config("embedding_backfill_enabled", True)
+        if backfill_enabled is not False and hasattr(self._janitor, "backfill_missing_embeddings"):
+            self._backfill_task = asyncio.create_task(self._embedding_backfill_loop())
 
         interval_hours = self._get_config("interval_hours", 24)
         logger.info("Janitor scheduler started with %d hour interval", interval_hours)
@@ -139,15 +143,45 @@ class JanitorScheduler:
         logger.info("Stopping janitor scheduler...")
         self._running = False
 
-        if self._task and not self._task.done():
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                logger.debug("Janitor scheduler task cancelled successfully")
-
-        self._task = None
+        for task_attr in ("_task", "_backfill_task"):
+            t = getattr(self, task_attr, None)
+            if t and not t.done():
+                t.cancel()
+                try:
+                    await t
+                except asyncio.CancelledError:
+                    logger.debug("Janitor scheduler %s cancelled successfully", task_attr)
+            setattr(self, task_attr, None)
         logger.info("Janitor scheduler stopped")
+
+    async def _embedding_backfill_loop(self) -> None:
+        """Lightweight periodic sweep to backfill missing embeddings between full janitor runs."""
+        raw_mins = self._get_config("embedding_backfill_interval_minutes", 15)
+        interval_mins = (
+            float(raw_mins)
+            if isinstance(raw_mins, (int, float)) and not isinstance(raw_mins, bool) and raw_mins > 0
+            else 15.0
+        )
+        interval_seconds = interval_mins * 60.0
+        try:
+            while self._running:
+                await asyncio.sleep(interval_seconds)
+                if not self._running:
+                    break
+                try:
+                    res = await self._janitor.backfill_missing_embeddings(project=None)
+                    if isinstance(res, dict) and res.get("total_backfilled", 0) > 0:
+                        logger.info(
+                            "Periodic missing-embedding sweep backfilled %d record(s) (exp=%d, arch=%d)",
+                            res.get("total_backfilled", 0),
+                            res.get("experiences_backfilled", 0),
+                            res.get("archives_backfilled", 0),
+                        )
+                except Exception as exc:
+                    logger.warning("Periodic missing-embedding sweep failed: %s", exc)
+        except asyncio.CancelledError:
+            logger.debug("Janitor embedding backfill loop cancelled")
+            raise
 
     async def _run_loop(self) -> None:
         """Main scheduler loop that runs janitor operations periodically.
@@ -214,10 +248,15 @@ class JanitorScheduler:
                     if "archive_maintenance" in operations:
                         arch = operations["archive_maintenance"]
                         summary_parts.append(
-                            f"archives: norm={arch.get('normalized_types_count', 0)},"
-                            f"dedup={arch.get('deduped_count', 0)},"
-                            f"promoted={arch.get('promoted_drafts_count', 0)}"
+                            f"archives: norm={arch.get('normalized_type_count', 0)},"
+                            f"dedup={arch.get('deduped_archive_count', 0)},"
+                            f"promoted={arch.get('promoted_draft_count', 0)},"
+                            f"expired={arch.get('purged_stub_draft_count', 0)}"
                         )
+
+                    if "embedding_backfill" in operations:
+                        emb = operations["embedding_backfill"]
+                        summary_parts.append(f"embeddings_backfilled: {emb.get('total_backfilled', 0)}")
 
                     if "response_buffer_pruning" in operations:
                         rb_del = operations["response_buffer_pruning"].get("deleted_count", 0)

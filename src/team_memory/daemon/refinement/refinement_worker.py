@@ -446,7 +446,7 @@ class RefinementWorker:
             expired = await self._buf.expire_zombie_active_sessions(zombie_days)
             if isinstance(expired, int) and expired > 0:
                 logger.info(
-                    "RefinementWorker: auto-skipped %d zombie active session(s) (>%dd with 0 assistant replies)",
+                    "RefinementWorker: auto-expired %d zombie active session(s) (>%dd with 0 assistant replies)",
                     expired,
                     zombie_days,
                 )
@@ -483,6 +483,7 @@ class RefinementWorker:
                         if isinstance(existing_sess, dict) and existing_sess.get("status") in (
                             "published",
                             "skipped",
+                            "expired",
                         ):
                             await asyncio.to_thread(self._queue.dequeue, op_id)
                             logger.info(

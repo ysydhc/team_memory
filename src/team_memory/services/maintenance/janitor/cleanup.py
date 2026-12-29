@@ -10,7 +10,7 @@ from sqlalchemy import and_, func, or_, select
 
 from team_memory.project_resolver import normalize_project_name
 from team_memory.services.maintenance.janitor.helpers import _cosine_similarity, _utcnow
-from team_memory.storage.models import Experience, PersonalMemory
+from team_memory.storage.models import Archive, Experience, PersonalMemory
 
 logger = logging.getLogger("team_memory.services.maintenance.janitor")
 
@@ -508,5 +508,173 @@ class JanitorCleanupMixin:
                 "exact_deleted_count": exact_deleted_count,
                 "semantic_deleted_count": semantic_deleted_count,
                 "normalized_project_count": normalized_project_count,
+                "project": project,
+            }
+
+    async def backfill_missing_embeddings(
+        self,
+        project: str | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        """Idempotently compute and persist missing embeddings for experiences and archives.
+
+        Scans published/promoted non-deleted ``experiences`` and non-deleted ``archives``
+        with ``embedding IS NULL`` (bounded by ``limit``, default 20 per table).
+        Avoids initializing an embedding provider when no rows are missing vectors.
+        """
+        raw_limit = limit if limit is not None else self._get_config("embedding_backfill_batch_limit", 20)
+        batch_limit = max(1, int(raw_limit)) if isinstance(raw_limit, (int, float)) else 20
+
+        exp_found = 0
+        exp_backfilled = 0
+        exp_failed = 0
+        arch_found = 0
+        arch_backfilled = 0
+        arch_failed = 0
+
+        async with self._session() as session:
+            exp_query = (
+                select(Experience)
+                .where(
+                    and_(
+                        Experience.embedding.is_(None),
+                        Experience.is_deleted == False,  # noqa: E712
+                        Experience.exp_status.in_(("published", "promoted")),
+                    )
+                )
+                .order_by(Experience.created_at.asc())
+                .limit(batch_limit)
+            )
+            if project:
+                exp_query = exp_query.where(Experience.project == project)
+            exp_res = await session.execute(exp_query)
+            missing_exps = [
+                e for e in exp_res.scalars().all() if getattr(e, "id", None) is not None
+            ]
+
+            arch_query = (
+                select(Archive)
+                .where(
+                    and_(
+                        Archive.embedding.is_(None),
+                        Archive.status != "deleted",
+                    )
+                )
+                .order_by(Archive.created_at.asc())
+                .limit(batch_limit)
+            )
+            if project:
+                arch_query = arch_query.where(Archive.project == project)
+            arch_res = await session.execute(arch_query)
+            missing_archives = [
+                a for a in arch_res.scalars().all() if getattr(a, "id", None) is not None
+            ]
+
+            exp_found = len(missing_exps)
+            arch_found = len(missing_archives)
+
+            if exp_found == 0 and arch_found == 0:
+                return {
+                    "experiences_found": 0,
+                    "experiences_backfilled": 0,
+                    "experiences_failed": 0,
+                    "archives_found": 0,
+                    "archives_backfilled": 0,
+                    "archives_failed": 0,
+                    "total_backfilled": 0,
+                    "limit": batch_limit,
+                    "project": project,
+                }
+
+            provider = getattr(self, "_embedding_provider", None)
+            if provider is None:
+                try:
+                    from team_memory.config import load_settings
+                    from team_memory.embedding.factory import create_embedding_provider
+
+                    provider = create_embedding_provider(load_settings())
+                except Exception as exc:
+                    logger.warning("Janitor embedding backfill skipped — cannot init provider: %s", exc)
+                    return {
+                        "experiences_found": exp_found,
+                        "experiences_backfilled": 0,
+                        "experiences_failed": 0,
+                        "archives_found": arch_found,
+                        "archives_backfilled": 0,
+                        "archives_failed": 0,
+                        "total_backfilled": 0,
+                        "limit": batch_limit,
+                        "project": project,
+                        "skipped": "no_embedding_provider",
+                    }
+
+            now = _utcnow()
+            for exp in missing_exps:
+                title = str(getattr(exp, "title", None) or "")
+                desc = str(getattr(exp, "description", None) or "")
+                sol = str(getattr(exp, "solution", None) or "")
+                tags = getattr(exp, "tags", None) or []
+                embed_text = f"{title}\n{desc}\n{sol}"
+                if tags:
+                    embed_text += f"\n{' '.join(str(t) for t in tags if t)}"
+                embed_text = embed_text.strip()[:4000]
+                if not embed_text:
+                    exp_failed += 1
+                    continue
+                try:
+                    vec = await provider.encode_single(embed_text)
+                    if vec:
+                        exp.embedding = vec
+                        exp.updated_at = now
+                        exp_backfilled += 1
+                    else:
+                        exp_failed += 1
+                except Exception as exc:
+                    exp_failed += 1
+                    logger.warning("Janitor failed to backfill experience %s embedding: %s", exp.id, exc)
+
+            for arch in missing_archives:
+                title = str(getattr(arch, "title", None) or "")
+                overview = str(getattr(arch, "overview", None) or "")
+                sol_doc = str(getattr(arch, "solution_doc", None) or "")
+                embed_text = f"{title}\n{overview}\n{sol_doc}".strip()[:4000]
+                if not embed_text:
+                    arch_failed += 1
+                    continue
+                try:
+                    vec = await provider.encode_single(embed_text)
+                    if vec:
+                        arch.embedding = vec
+                        arch.updated_at = now
+                        arch_backfilled += 1
+                    else:
+                        arch_failed += 1
+                except Exception as exc:
+                    arch_failed += 1
+                    logger.warning("Janitor failed to backfill archive %s embedding: %s", arch.id, exc)
+
+            total_backfilled = exp_backfilled + arch_backfilled
+            if total_backfilled > 0:
+                await session.commit()
+
+            logger.info(
+                "Janitor embedding backfill completed: experiences=%d/%d (failed=%d), archives=%d/%d (failed=%d)",
+                exp_backfilled,
+                exp_found,
+                exp_failed,
+                arch_backfilled,
+                arch_found,
+                arch_failed,
+            )
+
+            return {
+                "experiences_found": exp_found,
+                "experiences_backfilled": exp_backfilled,
+                "experiences_failed": exp_failed,
+                "archives_found": arch_found,
+                "archives_backfilled": arch_backfilled,
+                "archives_failed": arch_failed,
+                "total_backfilled": total_backfilled,
+                "limit": batch_limit,
                 "project": project,
             }

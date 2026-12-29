@@ -339,12 +339,13 @@ class TestEphemeralPathQueryNormalization:
         n2 = normalize_ephemeral_paths_in_query(q2)
         assert n1 == "sdk-fast-check failed on <TMP_PATH>"
         assert n1 == n2
-        assert classify_noise_rule(n1) is None
+        assert classify_noise_rule(n1) is not None  # filtered as gate noise since 2026-12-29
 
         w1 = "build failed in /Users/alice_dev/Work/worktrees/ticket-101/src/app.py and /tmp/run_123.log"
         w2 = "build failed in /Users/alice_dev/Work/worktrees/ticket-202/src/app.py and /tmp/run_999.log"
         assert normalize_ephemeral_paths_in_query(w1) == "build failed in <WORKTREE> and <TMP_PATH>"
         assert normalize_ephemeral_paths_in_query(w1) == normalize_ephemeral_paths_in_query(w2)
+        assert classify_noise_rule(normalize_ephemeral_paths_in_query(w1)) is None
 
     @pytest.mark.asyncio
     async def test_search_cache_hits_across_different_ephemeral_paths(self) -> None:

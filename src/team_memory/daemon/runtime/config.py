@@ -99,6 +99,7 @@ class RefinementSettings:
     timeout: int = 30
     scan_interval_seconds: int = 30
     idle_timeout_minutes: int = 30  # sessions idle longer than this are auto-refined
+    zombie_session_days: int = 7  # unilateral active sessions (0 assistant) expire after N days
     max_input_chars: int = 6000
     max_retries: int = 1
     fallback_on_failure: bool = True
@@ -174,6 +175,7 @@ class SqliteMaintenanceSettings:
     finished_sessions_retention_days: int = 30
     terminal_payload_retention_hours: int = 72
     empty_active_retention_hours: int = 24
+    zombie_active_retention_days: int = 7
     failed_ops_retention_days: int = 7
     capture_retention_days: int = 7
     capture_max_rows_per_endpoint: int = 100

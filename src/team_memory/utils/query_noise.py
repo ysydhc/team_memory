@@ -95,6 +95,8 @@ _SYSTEM_PROMPT_PREFIXES = (
     "[工作区锁定:",
     "============================= test session starts",
     "fast-syntax-check failed on ",
+    "sdk-fast-check failed",
+    "codex-review 返回退出码",
     "当前所有工具调用均被",
     "ios clang syntax check failed",
     "traceback (most recent call last):",
@@ -104,6 +106,14 @@ _SYSTEM_PROMPT_PREFIXES = (
 )
 
 _PYTEST_HEADER_RE = re.compile(r"^={3,}\s*test session starts\b", re.IGNORECASE)
+
+# Negative unit-test sentinel identifiers that occasionally leak into recall/search_logs.
+_TEST_SENTINEL_RE = re.compile(
+    r"(?:(?<![a-z0-9_-])adx--559(?![a-z0-9_-])"
+    r"|(?<![a-z0-9_])nonexistent_symbol_xyz(?![a-z0-9_])"
+    r"|(?<![a-z0-9_-])adx-sdk-999999(?![a-z0-9_-]))",
+    re.IGNORECASE,
+)
 
 # Meta-session retrospective questions (not knowledge-base retrieval).
 _META_SESSION_RE = re.compile(
@@ -245,6 +255,9 @@ def classify_noise_rule(prompt: str) -> NoiseReason | None:
         return NoiseReason.RULE
 
     if _PYTEST_HEADER_RE.match(stripped):
+        return NoiseReason.RULE
+
+    if _TEST_SENTINEL_RE.search(stripped):
         return NoiseReason.RULE
 
     # 1c. Meta-session retrospective questions (not KB retrieval).

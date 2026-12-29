@@ -95,6 +95,7 @@ def _resolve_project_with_meta(
         _aliases,
         _prompt_matches_keyword,
         get_effective_shorthand_aliases,
+        is_valid_project_name,
         match_file_to_candidate_root,
         normalize_project_name,
     )
@@ -178,8 +179,8 @@ def _resolve_project_with_meta(
 
     # 4. Session sticky project (prevents multi-root fallback to workspace_roots[0])
     sticky_clean = (sticky_project or "").strip()
-    if sticky_clean and sticky_clean != "default":
-        return (sticky_clean, False)
+    if sticky_clean and sticky_clean != "default" and is_valid_project_name(sticky_clean):
+        return (normalize_project_name(sticky_clean) or sticky_clean, False)
 
     # 5. Multi-root fallback to first valid root
     if valid_root_projects:
@@ -528,8 +529,12 @@ async def process_before_prompt(
     )
 
     # Fallback: if no workspace matched, use sticky_project if present
+    # Fallback: if no workspace matched, use sticky_project if present and valid
     if project is None and sticky_project:
-        project = sticky_project
+        from team_memory.project_resolver import is_valid_project_name, normalize_project_name
+
+        if is_valid_project_name(sticky_project):
+            project = normalize_project_name(sticky_project) or None
     if project is None and input_data.get("project"):
         project = str(input_data.get("project"))
 
@@ -874,8 +879,12 @@ async def process_after_response(
         sticky_project=sticky_project,
     )
 
+    # Fallback: if no workspace matched, use sticky_project if present and valid
     if project is None and sticky_project:
-        project = sticky_project
+        from team_memory.project_resolver import is_valid_project_name, normalize_project_name
+
+        if is_valid_project_name(sticky_project):
+            project = normalize_project_name(sticky_project) or None
 
     if session_id != "unknown" and buf is not None and project and is_explicit:
         if sticky_project and sticky_project != project and hasattr(buf, "update_session_project"):

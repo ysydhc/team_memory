@@ -132,10 +132,13 @@ class SearchOrchestrator:
         RRF fusion + adaptive filter + optional rerank + compression).
         Otherwise, falls back to legacy vector/FTS search.
         """
+        from team_memory.project_resolver import is_valid_project_name, sanitize_project_name
         from team_memory.storage.database import get_session
         from team_memory.utils.query_noise import normalize_ephemeral_paths_in_query
 
         query = normalize_ephemeral_paths_in_query(query)
+        if project is not None and project.strip() and not is_valid_project_name(project):
+            project = sanitize_project_name(project, fallback="default")
 
         # Classify query intent
         intent_start = time.monotonic()

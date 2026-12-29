@@ -28,15 +28,17 @@ class MemoryJanitor(
     and personal memory pruning based on configurable rules.
     """
 
-    def __init__(self, db_url: str, config=None):
-        """Initialize janitor with database URL and configuration.
+    def __init__(self, db_url: str, config=None, embedding_provider=None):
+        """Initialize janitor with database URL, configuration, and optional embedding provider.
 
         Args:
             db_url: Database connection URL
             config: Configuration object with janitor settings
+            embedding_provider: Optional EmbeddingProvider for missing-embedding backfill
         """
         self._db_url = db_url
         self._config = config
+        self._embedding_provider = embedding_provider
 
     @asynccontextmanager
     async def _session(self):
@@ -102,7 +104,11 @@ class MemoryJanitor(
             # 8. Maintain archives (normalize content_type/project, dedup, stale drafts, dangling links)
             results["archive_maintenance"] = await self.maintain_archives(project)
 
-            # 9. Prune PG buffer, deprecated background tasks & expired LLM usage logs (global operations)
+            # 9. Idempotently backfill missing embeddings on published experiences & active archives
+            if self._get_config("embedding_backfill_enabled", True):
+                results["embedding_backfill"] = await self.backfill_missing_embeddings(project)
+
+            # 10. Prune PG buffer, deprecated background tasks & expired LLM usage logs (global operations)
             if project is None:
                 results["response_buffer_pruning"] = await self.prune_response_buffer()
                 results["background_tasks_pruning"] = await self.prune_background_tasks()

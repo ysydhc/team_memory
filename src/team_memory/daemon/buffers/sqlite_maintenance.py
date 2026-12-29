@@ -43,6 +43,7 @@ class SqliteMaintenancePolicy:
     finished_sessions_retention_days: int = 30
     terminal_payload_retention_hours: int = 72
     empty_active_retention_hours: int = 24
+    zombie_active_retention_days: int = 7
     failed_ops_retention_days: int = 7
     capture_retention_days: int = 7
     capture_max_rows_per_endpoint: int = 100
@@ -152,6 +153,7 @@ def _maintain_drafts_db(
             "tool_observations": 0,
         },
         "expired_empty_sessions": 0,
+        "expired_zombie_sessions": 0,
         "wal_checkpoint": None,
         "vacuumed": False,
         "freelist_ratio_before_vacuum": 0.0,
@@ -319,6 +321,27 @@ def _maintain_drafts_db(
                     (now_iso, now_iso, empty_hours),
                 )
                 result["expired_empty_sessions"] = int(cur.rowcount or 0)
+
+        # 6b2. Defense-in-depth: expire unilateral active sessions (0 assistant replies) >= zombie_active_retention_days
+        if "sessions" in tables and "messages" in tables and policy.zombie_active_retention_days > 0:
+            zombie_days = float(policy.zombie_active_retention_days)
+            zombie_where = (
+                "status = 'active' "
+                "AND (julianday(?) - julianday(COALESCE(updated_at, created_at))) >= ? "
+                "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = sessions.id AND m.role = 'assistant')"
+            )
+            if dry_run:
+                cnt = conn.execute(
+                    f"SELECT COUNT(*) FROM sessions WHERE {zombie_where}",
+                    (now_iso, zombie_days),
+                ).fetchone()[0]
+                result["expired_zombie_sessions"] = int(cnt or 0)
+            else:
+                cur = conn.execute(
+                    f"UPDATE sessions SET status = 'expired', updated_at = ? WHERE {zombie_where}",
+                    (now_iso, now_iso, zombie_days),
+                )
+                result["expired_zombie_sessions"] = int(cur.rowcount or 0)
 
         # 6c. Slim large raw payloads on terminal sessions older than terminal_payload_retention_hours
         #     while keeping session metadata rows (and message/tool row counts) intact to prevent re-entry!
