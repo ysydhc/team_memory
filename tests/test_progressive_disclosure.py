@@ -356,3 +356,35 @@ if __name__ == "__main__":
         TestOpRecallProgressiveTelemetry().test_op_recall_suggest_mode_preserves_legacy_write_search_log_kwargs()
     )
 
+
+
+def test_topic_entities_strictly_isolated_across_sessions() -> None:
+    from team_memory.services.search.progressive_disclosure import SessionWorkingSet
+
+    ws = SessionWorkingSet()
+    assert ws.check_and_update_topic_entities(["SDK", "sdk"], session_id="sess-A") is False
+    # Brand-new session must never short-circuit against another session's entities
+    assert ws.get_last_query_entities(session_id="sess-B") == set()
+    assert ws.check_and_update_topic_entities(["SDK", "sdk"], session_id="sess-B") is False
+    # Same session second turn still short-circuits as designed
+    assert ws.check_and_update_topic_entities(["SDK", "sdk"], session_id="sess-B") is True
+
+
+def test_extract_entities_filters_uuid_and_metadata_fields() -> None:
+    from team_memory.services.entity.entity_search import extract_entities_from_query
+
+    entities = extract_entities_from_query(
+        "排查 ac2c814b-c350-4b05-a251-7656c3c222ed session_id created_at Android SDK 弱网缓存"
+    )
+    lowered = {e.lower() for e in entities}
+    assert "ac2c814b-c350-4b05-a251-7656c3c222ed" not in lowered
+    assert "session_id" not in lowered
+    assert "created_at" not in lowered
+    assert "sdk" in lowered
+
+
+def test_chinese_engineering_queries_bypass_llm_intent_gate() -> None:
+    from team_memory.utils.query_noise import has_technical_retrieval_signal
+
+    assert has_technical_retrieval_signal("真机测试数据看不到了怎么排查") is True
+    assert has_technical_retrieval_signal("先帮我盘点并清理高重复经验的去重问题") is True

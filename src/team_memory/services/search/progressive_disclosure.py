@@ -145,8 +145,9 @@ class SessionWorkingSet:
     def get_last_query_entities(self, session_id: str | None = None) -> set[str]:
         """Return a copy of the tracked entities for the current/specified session."""
         self._maybe_expire()
-        if session_id and session_id in self._session_entities:
-            return set(self._session_entities[session_id][0])
+        if session_id:
+            entry = self._session_entities.get(session_id)
+            return set(entry[0]) if entry else set()
         return set(self._last_query_entities)
 
     def check_and_update_topic_entities(
@@ -165,38 +166,44 @@ class SessionWorkingSet:
         self._maybe_expire()
         normalized = {str(e).strip().lower() for e in (entities or []) if str(e).strip()}
         if not normalized:
-            self._same_topic_streak = 0
             if session_id:
                 self._session_entities.pop(session_id, None)
+            else:
+                self._same_topic_streak = 0
             return False
 
-        prev_entities = self._last_query_entities
-        streak = self._same_topic_streak
-        if session_id and session_id in self._session_entities:
-            prev_entities, streak, _ = self._session_entities[session_id]
+        if session_id:
+            entry = self._session_entities.get(session_id)
+            prev_entities, streak = (entry[0], entry[1]) if entry else (set(), 0)
+        else:
+            prev_entities = self._last_query_entities
+            streak = self._same_topic_streak
 
         if not prev_entities:
-            self._last_query_entities = normalized
-            self._same_topic_streak = 0
             if session_id:
                 self._session_entities[session_id] = (normalized, 0, self._last_active)
+            else:
+                self._last_query_entities = normalized
+                self._same_topic_streak = 0
             return False
 
         overlap = len(normalized & prev_entities) / max(len(normalized), 1)
         if overlap >= overlap_threshold and streak < max_streak:
             streak += 1
-            self._same_topic_streak = streak
             merged = prev_entities | normalized
-            self._last_query_entities = merged
             if session_id:
                 self._session_entities[session_id] = (merged, streak, self._last_active)
+            else:
+                self._same_topic_streak = streak
+                self._last_query_entities = merged
             return True
 
         # Reset streak (either topic shifted or max_streak reached to force fresh full search)
-        self._last_query_entities = normalized
-        self._same_topic_streak = 0
         if session_id:
             self._session_entities[session_id] = (normalized, 0, self._last_active)
+        else:
+            self._last_query_entities = normalized
+            self._same_topic_streak = 0
         return False
 
     def has_l2(self, session_id: str, exp_id: str) -> bool:

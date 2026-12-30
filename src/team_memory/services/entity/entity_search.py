@@ -41,6 +41,28 @@ _HYPHEN_PATTERN = re.compile(r"\b[a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)+\b")  # k
 _SNAKE_PATTERN = re.compile(r"\b[a-zA-Z][a-zA-Z0-9]*(?:_[a-zA-Z0-9]+)+\b")  # snake_case
 _DOT_PATTERN = re.compile(r"\b[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+\b")  # dotted.id
 _BACKTICK_PATTERN = re.compile(r"`([^`]{2,40})`")
+_UUID_OR_HEX_NOISE_RE = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12,})$",
+    re.IGNORECASE,
+)
+_METADATA_NOISE_ENTITIES: frozenset[str] = frozenset(
+    {
+        "session_id",
+        "conversation_id",
+        "created_at",
+        "updated_at",
+        "deleted_at",
+        "workspace_roots",
+        "source_platform",
+        "tool_name",
+        "tool_use_id",
+        "step_index",
+        "user_prompt",
+        "response_text",
+        "last_user_input",
+        "transcript_path",
+    }
+)
 
 # Built-in lowercase technical entity lexicon for rule-based extraction
 _BUILTIN_TECH_ENTITIES: frozenset[str] = frozenset(
@@ -182,9 +204,13 @@ def extract_entities_from_query(
 
     def _add(token: str) -> None:
         cleaned = token.strip()
-        if len(cleaned) >= _MIN_ENTITY_LEN and cleaned not in seen:
-            seen.add(cleaned)
-            candidates.append(cleaned)
+        if len(cleaned) < _MIN_ENTITY_LEN or cleaned in seen:
+            return
+        lowered = cleaned.lower()
+        if lowered in _METADATA_NOISE_ENTITIES or _UUID_OR_HEX_NOISE_RE.match(lowered):
+            return
+        seen.add(cleaned)
+        candidates.append(cleaned)
 
     # CamelCase tokens (LiteLLM, ClaudeCode, etc.)
     for m in _CAMEL_PATTERN.finditer(query):

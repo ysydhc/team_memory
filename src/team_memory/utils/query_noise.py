@@ -131,10 +131,11 @@ _BARE_PROJECT_OR_TICKET_RE = re.compile(
 # High-signal engineering / technical identifiers that must NOT be killed by LLM IntentGate.
 _TECH_SIGNAL_RE = re.compile(
     r"(?:"
-    r"\b(?:iOS|Android|SDK|API|MCP|SQL|RPC|HTTP|HTTPS|JSON|YAML|Protobuf|OpenRTB|MRAID|VAST|RRF|FTS|HNSW|LLM|OOM|ANR|Crash|dSYM|ProGuard|R8|Gradle|Xcode|CocoaPods|SPM|Redis|PostgreSQL|pgvector|Docker|Alembic|Pydantic|FastAPI|Daemon|Janitor|AutoDream|Reranker|Embedding)\b"
+    r"\b(?:iOS|Android|SDK|API|MCP|SQL|RPC|HTTP|HTTPS|JSON|YAML|Protobuf|OpenRTB|MRAID|VAST|RRF|FTS|HNSW|LLM|OOM|ANR|Crash|dSYM|ProGuard|R8|Gradle|Xcode|CocoaPods|SPM|Redis|PostgreSQL|pgvector|Docker|Alembic|Pydantic|FastAPI|Daemon|Janitor|AutoDream|Reranker|Embedding|Worktree|Hook|Hooks|Paseo|Orca|iCode|iCafe|iPipe)\b"
     r"|\b[A-Z][a-z]+[A-Z][A-Za-z0-9_]*\b"  # CamelCase e.g. SampleAdSDK, FeatureFlagManager
     r"|\b[a-z][a-z0-9]*_[a-z0-9_]+\b"  # snake_case e.g. search_logs, is_noise
     r"|\b[A-Za-z0-9_-]+\.(?:py|go|kt|java|m|mm|h|swift|ts|tsx|js|yaml|yml|json|proto|sql|sh)\b"
+    r"|(?:排查|报错|崩溃|闪退|卡顿|死锁|超时|弱网|缓存|真机|覆盖率|云控|埋点|竞价|上报|归因|聚合|混淆|门禁|发版|合入|构建|编译|回放|抓包|漏斗|去重|召回|向量|检索|经验库|工作流|插件|提交记录)"
     r")",
     re.IGNORECASE,
 )
