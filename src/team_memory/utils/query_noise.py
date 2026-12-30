@@ -12,6 +12,7 @@ isolation, and run with zero cost before any LLM fallback.
 
 from __future__ import annotations
 
+import json
 import re
 from enum import Enum
 
@@ -103,6 +104,7 @@ _SYSTEM_PROMPT_PREFIXES = (
     "diff --git ",
     "<context_summary>",
     "[genui] your last reply has",
+    "上一次回复未通过报告校验",
 )
 
 _PYTEST_HEADER_RE = re.compile(r"^={3,}\s*test session starts\b", re.IGNORECASE)
@@ -138,8 +140,51 @@ _TECH_SIGNAL_RE = re.compile(
 )
 
 
+_CODE_FENCE_START_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
+_CODE_FENCE_END_RE = re.compile(r"\s*```$")
+_JSON_TITLE_KEY_RE = re.compile(r'"title"\s*:\s*"')
+_JSON_BRANCH_KEY_RE = re.compile(r'"branch"\s*:\s*"')
+
+
+def _is_workspace_metadata_json(text: str | None) -> bool:
+    """Return True if *text* is an auxiliary workspace title+branch JSON payload."""
+    if not text:
+        return False
+    cleaned = _LEADING_WRAPPER_TAG_RE.sub("", str(text).strip())
+    for tag in ("<USER_REQUEST>", "</USER_REQUEST>", "<user_request>", "</user_request>"):
+        cleaned = cleaned.replace(tag, "")
+    cleaned = cleaned.strip()
+    if not cleaned:
+        return False
+    cleaned = _CODE_FENCE_START_RE.sub("", cleaned)
+    cleaned = _CODE_FENCE_END_RE.sub("", cleaned).strip()
+    if not cleaned.startswith("{"):
+        return False
+
+    try:
+        parsed = json.loads(cleaned)
+    except Exception:
+        parsed = None
+
+    if isinstance(parsed, dict):
+        return (
+            len(parsed) <= 6
+            and isinstance(parsed.get("title"), str)
+            and isinstance(parsed.get("branch"), str)
+        )
+
+    # Handle truncated query previews (e.g. search_logs truncated mid-JSON).
+    return (
+        len(cleaned) <= 600
+        and bool(_JSON_TITLE_KEY_RE.search(cleaned))
+        and bool(_JSON_BRANCH_KEY_RE.search(cleaned))
+    )
+
+
 def is_automated_observer_prompt(text: str | None) -> bool:
     """Return True if *text* starts with a known background observer / hub / helper system prompt."""
+    if _is_workspace_metadata_json(text):
+        return True
     cleaned = _LEADING_WRAPPER_TAG_RE.sub("", str(text or "").strip())
     for tag in ("<USER_REQUEST>", "</USER_REQUEST>", "<user_request>", "</user_request>"):
         cleaned = cleaned.replace(tag, "")

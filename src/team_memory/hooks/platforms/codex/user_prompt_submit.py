@@ -16,6 +16,7 @@ from __future__ import annotations
 from team_memory.hooks.core.daemon_http import post_hook
 from team_memory.hooks.core.output import print_claude_context, print_empty
 from team_memory.hooks.core.stdin import parse_stdin_json
+from team_memory.utils.query_noise import is_automated_observer_prompt
 
 
 def _extract_workspaces(input_data: dict) -> list[str]:
@@ -35,6 +36,9 @@ def main() -> None:
         return
 
     prompt = str(input_data.get("prompt") or input_data.get("user_prompt") or "")
+    if is_automated_observer_prompt(prompt):
+        print_empty()
+        return
     session_id = str(
         input_data.get("session_id") or input_data.get("thread_id") or input_data.get("conversation_id") or ""
     )

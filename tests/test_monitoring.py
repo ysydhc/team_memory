@@ -275,11 +275,14 @@ class TestServiceWatchdog:
     """Tests for ServiceWatchdog / 服务看门狗测试"""
 
     @pytest.mark.asyncio
-    async def test_check_service_up(self):
+    async def test_check_service_up(self, tmp_path):
         from team_memory.monitoring.config import MonitoringConfig
         from team_memory.monitoring.watchdog import ServiceState, ServiceWatchdog
 
-        cfg = MonitoringConfig(watchdog_max_failures=3)
+        cfg = MonitoringConfig(
+            watchdog_max_failures=3,
+            watchdog_log_file=str(tmp_path / "watchdog.log"),
+        )
         wd = ServiceWatchdog(config=cfg)
         svc = ServiceState(name="test", url="http://localhost:9111/health", timeout=5)
         mock_resp = MagicMock()
@@ -294,11 +297,14 @@ class TestServiceWatchdog:
         assert svc.consecutive_failures == 0
 
     @pytest.mark.asyncio
-    async def test_check_service_down(self):
+    async def test_check_service_down(self, tmp_path):
         from team_memory.monitoring.config import MonitoringConfig
         from team_memory.monitoring.watchdog import ServiceState, ServiceWatchdog
 
-        cfg = MonitoringConfig(watchdog_max_failures=3)
+        cfg = MonitoringConfig(
+            watchdog_max_failures=3,
+            watchdog_log_file=str(tmp_path / "watchdog.log"),
+        )
         wd = ServiceWatchdog(config=cfg)
         svc = ServiceState(name="test", url="http://localhost:9999", timeout=1)
         mock_client = AsyncMock()
@@ -316,7 +322,11 @@ class TestServiceWatchdog:
         from team_memory.monitoring.watchdog import ServiceWatchdog
 
         state_file = tmp_path / "watchdog-state.json"
-        cfg = MonitoringConfig(watchdog_max_failures=3, restart_allowed=False)
+        cfg = MonitoringConfig(
+            watchdog_max_failures=3,
+            restart_allowed=False,
+            watchdog_log_file=str(tmp_path / "watchdog.log"),
+        )
         wd1 = ServiceWatchdog(config=cfg, state_file=str(state_file))
 
         mock_client = AsyncMock()

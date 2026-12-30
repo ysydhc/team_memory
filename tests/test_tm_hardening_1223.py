@@ -19,6 +19,7 @@ from team_memory.daemon.buffers.conversation_buffer import ConversationBuffer
 from team_memory.daemon.buffers.draft_buffer import DraftBuffer
 from team_memory.daemon.buffers.pending_queue import PendingQueue
 from team_memory.daemon.observe.metrics_collector import MetricsCollector
+from team_memory.monitoring.alerting import LogChannel
 from team_memory.monitoring.config import MonitoringConfig
 from team_memory.monitoring.watchdog import ServiceWatchdog
 from team_memory.project_resolver import (
@@ -177,11 +178,13 @@ class TestWatchdogDegradedRestart:
     @pytest.mark.asyncio
     async def test_degraded_refinement_worker_triggers_restart_on_second_cycle(self, tmp_path: Path) -> None:
         state_file = tmp_path / "wd-state.json"
+        log_file = tmp_path / "watchdog.log"
         cfg = MonitoringConfig(
             restart_allowed=True,
             watchdog_degraded_restart_cycles=2,
             watchdog_refinement_failure_threshold=20,
             watchdog_restart_cooldown=0,
+            watchdog_log_file=str(log_file),
             restart_daemon_cmd="echo restarted",
         )
 
@@ -219,14 +222,23 @@ class TestWatchdogDegradedRestart:
             await wd2.run_once()
         wd2._restart_service.assert_awaited_once()
         assert wd2._services["daemon"].consecutive_degraded == 0
+        assert all(
+            ch.log_file == str(log_file)
+            for ch in wd2.alert_manager.channels
+            if isinstance(ch, LogChannel)
+        )
+        assert log_file.exists()
+        assert "degraded_restart" in log_file.read_text(encoding="utf-8")
 
     @pytest.mark.asyncio
     async def test_degraded_counter_resets_when_daemon_recovers(self, tmp_path: Path) -> None:
         state_file = tmp_path / "wd-recover.json"
+        log_file = tmp_path / "watchdog-recover.log"
         cfg = MonitoringConfig(
             restart_allowed=True,
             watchdog_degraded_restart_cycles=2,
             watchdog_refinement_failure_threshold=20,
+            watchdog_log_file=str(log_file),
         )
         web_resp = MagicMock(status_code=200)
         web_resp.json.return_value = {"status": "healthy", "checks": {}}
@@ -257,6 +269,13 @@ class TestWatchdogDegradedRestart:
             await wd2.run_once()
         assert wd2._services["daemon"].consecutive_degraded == 0
         wd2._restart_service.assert_not_awaited()
+        assert all(
+            ch.log_file == str(log_file)
+            for ch in wd2.alert_manager.channels
+            if isinstance(ch, LogChannel)
+        )
+        assert log_file.exists()
+        assert "team-memory-daemon degraded" in log_file.read_text(encoding="utf-8")
 
 
 class TestProjectNameSanitizationAndProbe7:
