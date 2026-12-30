@@ -405,12 +405,24 @@ async def _check_llm_provider() -> dict:
 
 
 async def _check_cache() -> dict:
-    """Check cache backend availability."""
+    """Check cache backend availability, reporting Redis fallback degradation."""
     try:
+        from team_memory.services.search.cache import RedisCacheBackend
+
         ctx = get_context()
         pipeline = ctx.search_orchestrator._search_pipeline if hasattr(ctx, "search_orchestrator") else None
         if pipeline and pipeline._cache:
-            return {"status": "up", "backend": ctx.settings.cache.backend}
+            backend_name = ctx.settings.cache.backend
+            for sub in (
+                getattr(pipeline._cache, "_result_cache", None),
+                getattr(pipeline._cache, "_embedding_cache", None),
+            ):
+                if isinstance(sub, RedisCacheBackend):
+                    if not sub.is_degraded and sub._redis is None:
+                        await sub._get_client()
+                    if sub.is_degraded:
+                        return {"status": "degraded", "backend": backend_name, "fallback": "memory"}
+            return {"status": "up", "backend": backend_name}
         return {"status": "up", "backend": "none"}
     except Exception as e:
         return {"status": "down", "error": str(e)[:100]}

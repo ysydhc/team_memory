@@ -942,6 +942,45 @@ class RefinementWorker:
             )
             return
 
+        # Step 2.5: Post-refinement dedup on structured (title + problem + solution).
+        # Step 0 only sees raw draft content[:500], which misses near-duplicates
+        # that converge after LLM refinement.
+        post_dedup_query = "\n".join(
+            part for part in (refined_title, refined_problem, refined_solution) if part
+        )
+        post_dedup_hit, _ = await self._dedup_search(
+            post_dedup_query,
+            project,
+            exclude_id=experience_id,
+        )
+        if post_dedup_hit is not None:
+            hit_id, hit_title, hit_score = post_dedup_hit
+            logger.info(
+                "Post-refinement dedup hit: %s (similarity=%.4f), merging draft %s into %s",
+                hit_title,
+                hit_score,
+                draft_id,
+                hit_id,
+            )
+            try:
+                await self._sink.increment_used_count(hit_id)
+            except Exception:
+                logger.warning("Failed to increment used_count for experience %s", hit_id, exc_info=True)
+            if created_new_draft and experience_id and hasattr(self._sink, "delete_experience"):
+                try:
+                    await self._sink.delete_experience(experience_id)
+                except Exception:
+                    logger.warning(
+                        "Failed to soft-delete duplicate PG draft %s for session %s",
+                        experience_id,
+                        draft_id,
+                        exc_info=True,
+                    )
+            await self._buf.mark_published(draft_id)
+            if self._queue and hasattr(self._queue, "dequeue_by_session"):
+                await asyncio.to_thread(self._queue.dequeue_by_session, draft_id)
+            return
+
         # Persist validated LLM output for crash recovery ONLY after quality & content guards pass
         await self._buf.mark_publishing_in_progress(
             draft_id,
@@ -1065,7 +1104,13 @@ class RefinementWorker:
                 exc_info=True,
             )
 
-    async def _dedup_search(self, content: str, project: str) -> tuple[tuple[str, str, float] | None, list[dict]]:
+    async def _dedup_search(
+        self,
+        content: str,
+        project: str,
+        *,
+        exclude_id: str | None = None,
+    ) -> tuple[tuple[str, str, float] | None, list[dict]]:
         """Single recall for both dedup check and context extraction.
 
         Returns (dedup_hit, context_hits) where:
@@ -1081,7 +1126,7 @@ class RefinementWorker:
             return None, []
         try:
             results = await self._sink.recall(
-                query=content[:500],
+                query=content[:800],
                 project=project,
                 max_results=5,
             )
@@ -1099,10 +1144,12 @@ class RefinementWorker:
         context_hits: list[dict] = []
 
         for hit in results:
+            hit_id = hit.get("id") or hit.get("group_id", "")
+            if exclude_id and hit_id == exclude_id:
+                continue
             score = hit.get("similarity", 0.0)
             # Check for high-similarity duplicate (take the first/best match)
             if dedup_hit is None and score > dedup_threshold:
-                hit_id = hit.get("id") or hit.get("group_id", "")
                 hit_title = hit.get("title", "Untitled")
                 if hit_id:
                     dedup_hit = (hit_id, hit_title, score)

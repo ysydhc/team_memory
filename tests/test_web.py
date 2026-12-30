@@ -1587,3 +1587,58 @@ class TestMcpCompat:
         body = resp.json()
         assert body.get("error") is True
         assert body.get("code") == "not_found"
+
+
+class TestHealthCacheCheck:
+    @pytest.mark.asyncio
+    async def test_check_cache_reports_degraded_when_redis_unavailable(self):
+        from types import SimpleNamespace
+        from team_memory.services.search.cache import RedisCacheBackend, SearchCache
+        from team_memory.web.app import _check_cache
+
+        cache = SearchCache(backend="memory")
+        redis_sub = RedisCacheBackend(redis_url="redis://127.0.0.1:1/0", connect_timeout=0.05)
+        redis_sub._mark_unavailable("ConnectionError")
+        cache._result_cache = redis_sub
+
+        fake_ctx = SimpleNamespace(
+            settings=SimpleNamespace(cache=SimpleNamespace(backend="redis")),
+            search_orchestrator=SimpleNamespace(_search_pipeline=SimpleNamespace(_cache=cache)),
+        )
+        with patch("team_memory.web.app.get_context", return_value=fake_ctx):
+            res = await _check_cache()
+        assert res == {"status": "degraded", "backend": "redis", "fallback": "memory"}
+
+    @pytest.mark.asyncio
+    async def test_check_cache_reports_up_when_redis_connected(self):
+        from types import SimpleNamespace
+        from team_memory.services.search.cache import RedisCacheBackend, SearchCache
+        from team_memory.web.app import _check_cache
+
+        cache = SearchCache(backend="memory")
+        redis_sub = RedisCacheBackend(redis_url="redis://localhost:6379/0")
+        redis_sub._redis = object()
+        cache._result_cache = redis_sub
+
+        fake_ctx = SimpleNamespace(
+            settings=SimpleNamespace(cache=SimpleNamespace(backend="redis")),
+            search_orchestrator=SimpleNamespace(_search_pipeline=SimpleNamespace(_cache=cache)),
+        )
+        with patch("team_memory.web.app.get_context", return_value=fake_ctx):
+            res = await _check_cache()
+        assert res == {"status": "up", "backend": "redis"}
+
+    @pytest.mark.asyncio
+    async def test_check_cache_reports_up_for_memory_backend(self):
+        from types import SimpleNamespace
+        from team_memory.services.search.cache import SearchCache
+        from team_memory.web.app import _check_cache
+
+        cache = SearchCache(backend="memory")
+        fake_ctx = SimpleNamespace(
+            settings=SimpleNamespace(cache=SimpleNamespace(backend="memory")),
+            search_orchestrator=SimpleNamespace(_search_pipeline=SimpleNamespace(_cache=cache)),
+        )
+        with patch("team_memory.web.app.get_context", return_value=fake_ctx):
+            res = await _check_cache()
+        assert res == {"status": "up", "backend": "memory"}

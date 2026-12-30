@@ -1363,3 +1363,58 @@ class TestTitleQuality:
         worker._call_llm = AsyncMock(return_value={"title": "Good Title", "problem": "P", "solution": "S"})
         await worker._refine_one(_make_draft())
         assert metrics.record.call_count > 0, f"Expected record called, got {metrics.record.call_args_list}"
+
+
+@pytest.mark.unit
+class TestPostRefinementDedup:
+    """Tests for Step 2.5 post-refinement dedup on structured fields."""
+
+    @pytest.mark.asyncio
+    async def test_post_refinement_dedup_merges_and_deletes_orphan_draft(self):
+        cfg = _make_config(quality_gate_enabled=False)
+        cfg.refinement.quality_gate_enabled = False
+        buf = AsyncMock()
+        buf.mark_publishing_in_progress = AsyncMock()
+        buf.mark_published = AsyncMock()
+        sink = AsyncMock()
+        sink.draft_save = AsyncMock(return_value={"id": "exp-new-draft"})
+        sink.increment_used_count = AsyncMock()
+        sink.delete_experience = AsyncMock()
+        sink.update_experience = AsyncMock(return_value={})
+        sink.draft_publish = AsyncMock(return_value={})
+        # Pre-refinement recall misses on raw content; post-refinement recall hits on structured text
+        sink.recall = AsyncMock(
+            side_effect=[
+                [],
+                [{"id": "exp-existing", "title": "Existing Exp", "similarity": 0.95}],
+            ]
+        )
+
+        worker = RefinementWorker(cfg, buf, sink)
+        worker._call_llm = AsyncMock(
+            return_value={
+                "title": "Existing Exp Variant",
+                "problem": "Same problem",
+                "solution": "Same solution",
+            }
+        )
+        await worker._refine_one(_make_draft())
+
+        sink.increment_used_count.assert_awaited_once_with("exp-existing")
+        sink.delete_experience.assert_awaited_once_with("exp-new-draft")
+        sink.update_experience.assert_not_awaited()
+        sink.draft_publish.assert_not_awaited()
+        buf.mark_published.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_dedup_search_ignores_excluded_self_id(self):
+        cfg = _make_config(quality_gate_enabled=False)
+        buf = AsyncMock()
+        sink = AsyncMock()
+        sink.recall = AsyncMock(
+            return_value=[{"id": "exp-self", "title": "Self", "similarity": 0.99}]
+        )
+        worker = RefinementWorker(cfg, buf, sink)
+        hit, ctx = await worker._dedup_search("some text", "inapp_all", exclude_id="exp-self")
+        assert hit is None
+        assert ctx == []
