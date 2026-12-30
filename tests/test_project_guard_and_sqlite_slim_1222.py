@@ -348,3 +348,63 @@ class TestSqliteSlimmingAndTotalSize:
             snap = await collect_status_snapshot(db_path=str(db_path))
             assert snap["overall_status"] == "degraded"
             assert any("51.91 MB exceeds 50 MB" in a for a in snap["anomalies"])
+
+
+def test_evaluate_quality_probes_hook_delivery_red_yellow_green() -> None:
+    base = {
+        "rule_batch_inflation_count": 0,
+        "duplicate_negative_exps": 0,
+        "counter_drift_exps": 0,
+        "hollow_cards_7d": 0,
+        "noise_leakage_7d": 0,
+        "orphan_drafts_2h": 0,
+        "invalid_project_records": 0,
+    }
+    ok = {**base, "hook_delivery_24h": {"sessions_24h": 10, "l0_sessions": 9, "l1_sessions": 6, "l0_rate": 0.9, "l1_rate": 0.6}}
+    st, alerts = evaluate_quality_probes(ok)
+    assert st == "green" and not alerts
+    assert "8项不变式全绿" in ok["reason"] and "L0 90%" in ok["reason"] and "L1 60%" in ok["reason"]
+
+    warn = {**base, "hook_delivery_24h": {"sessions_24h": 10, "l0_sessions": 7, "l1_sessions": 2, "l0_rate": 0.7, "l1_rate": 0.2}}
+    st_w, alerts_w = evaluate_quality_probes(warn)
+    assert st_w == "yellow" and any("Hook端侧交付偏低" in a["message"] for a in alerts_w)
+
+    bad = {**base, "hook_delivery_24h": {"sessions_24h": 10, "l0_sessions": 5, "l1_sessions": 0, "l0_rate": 0.5, "l1_rate": 0.0}}
+    st_b, alerts_b = evaluate_quality_probes(bad)
+    assert st_b == "red" and any("Hook端侧交付断裂" in a["message"] for a in alerts_b)
+
+
+def test_collect_hook_delivery_probe_scans_and_excludes_helpers(tmp_path) -> None:
+    from team_memory.services.analysis.observability import collect_hook_delivery_probe
+
+    # 1. Real session with L0 + L1
+    s1 = tmp_path / "sess-1" / ".system_generated" / "logs"
+    s1.mkdir(parents=True)
+    (s1 / "transcript.jsonl").write_text(
+        '{"type":"SYSTEM_MESSAGE","content":"[TM L0 Manifest | project=inapp_all]"}\n'
+        '{"type":"USER_INPUT","content":"排查 Android SDK 超时"}\n'
+        '{"type":"SYSTEM_MESSAGE","content":"The following system message was injected by a PreInvocation hook:\\n[TM L1 Context]"}\n',
+        encoding="utf-8",
+    )
+    # 2. Real session with L0 only (L1 dropped)
+    s2 = tmp_path / "sess-2" / ".system_generated" / "logs"
+    s2.mkdir(parents=True)
+    (s2 / "transcript.jsonl").write_text(
+        '{"type":"SYSTEM_MESSAGE","content":"[TM L0 Manifest]"}\n'
+        '{"type":"USER_INPUT","content":"排查 iOS 崩溃"}\n',
+        encoding="utf-8",
+    )
+    # 3. Title helper session (must be excluded)
+    s3 = tmp_path / "sess-3" / ".system_generated" / "logs"
+    s3.mkdir(parents=True)
+    (s3 / "transcript.jsonl").write_text(
+        '{"type":"USER_INPUT","content":"Generate a concise, specific task title from prompt"}\n',
+        encoding="utf-8",
+    )
+
+    res = collect_hook_delivery_probe(hours=24, brain_root=tmp_path)
+    assert res["sessions_24h"] == 2
+    assert res["l0_sessions"] == 2
+    assert res["l1_sessions"] == 1
+    assert res["l0_rate"] == 1.0
+    assert res["l1_rate"] == 0.5

@@ -562,9 +562,106 @@ def evaluate_quality_probes(probes: dict[str, Any]) -> tuple[str, list[dict[str,
         reasons.append(msg)
         alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
 
+    hook_del = probes.get("hook_delivery_24h")
+    hook_n = int(hook_del.get("sessions_24h", 0) or 0) if isinstance(hook_del, dict) else 0
+    if isinstance(hook_del, dict) and hook_n >= 3:
+        l0_rate = float(hook_del.get("l0_rate", 1.0))
+        l1_rate = float(hook_del.get("l1_rate", 1.0))
+        l0_cnt = int(hook_del.get("l0_sessions", 0) or 0)
+        l1_cnt = int(hook_del.get("l1_sessions", 0) or 0)
+        if l0_rate < 0.40 or l1_rate < 0.10:
+            status = _worst_status(status, "red")
+            msg = (
+                f"Hook端侧交付断裂(24h): L0 {l0_rate * 100:.0f}%({l0_cnt}/{hook_n}) · "
+                f"L1 {l1_rate * 100:.0f}%({l1_cnt}/{hook_n})"
+            )
+            reasons.append(msg)
+            alerts.append({"subsystem": "quality_probes", "level": "red", "message": msg})
+        elif l0_rate < 0.75 or l1_rate < 0.30:
+            status = _worst_status(status, "yellow")
+            msg = (
+                f"Hook端侧交付偏低(24h): L0 {l0_rate * 100:.0f}%({l0_cnt}/{hook_n}) · "
+                f"L1 {l1_rate * 100:.0f}%({l1_cnt}/{hook_n})"
+            )
+            reasons.append(msg)
+            alerts.append({"subsystem": "quality_probes", "level": "yellow", "message": msg})
+
     probes["status"] = status
-    probes["reason"] = "；".join(reasons) if reasons else "7项数据不变式全部通过"
+    if reasons:
+        probes["reason"] = "；".join(reasons)
+    elif isinstance(hook_del, dict) and hook_n > 0:
+        probes["reason"] = (
+            f"8项不变式全绿 (24h Hook交付: L0 {float(hook_del.get('l0_rate', 0)) * 100:.0f}% / "
+            f"L1 {float(hook_del.get('l1_rate', 0)) * 100:.0f}%, n={hook_n})"
+        )
+    else:
+        probes["reason"] = "7项数据不变式全部通过"
     return status, alerts
+
+
+_HOOK_HELPER_PROMPT_MARKERS = (
+    "generate a concise, specific task title",
+    "agent observatory",
+    "你是 agent observatory",
+)
+
+
+def collect_hook_delivery_probe(
+    hours: int = 24,
+    brain_root: Path | None = None,
+) -> dict[str, Any]:
+    """Audit real client-side TM Hook delivery (L0/L1) from recent AGY transcripts."""
+    root = brain_root or (Path.home() / ".gemini" / "antigravity-cli" / "brain")
+    result: dict[str, Any] = {
+        "window_hours": hours,
+        "sessions_24h": 0,
+        "l0_sessions": 0,
+        "l1_sessions": 0,
+        "l0_rate": 1.0,
+        "l1_rate": 1.0,
+    }
+    if not root.is_dir():
+        return result
+
+    cutoff = time.time() - max(1, hours) * 3600
+    sessions = 0
+    l0_hits = 0
+    l1_hits = 0
+
+    try:
+        for tp in root.glob("*/.system_generated/logs/transcript.jsonl"):
+            try:
+                if tp.stat().st_mtime < cutoff:
+                    continue
+                raw = tp.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if '"type":"USER_INPUT"' not in raw:
+                continue
+            # Exclude automated title/observer helper sessions
+            first_user_lower = ""
+            for line in raw.splitlines()[:20]:
+                if '"type":"USER_INPUT"' in line:
+                    first_user_lower = line.lower()
+                    break
+            if any(m in first_user_lower for m in _HOOK_HELPER_PROMPT_MARKERS):
+                continue
+
+            sessions += 1
+            if "[TM L0" in raw:
+                l0_hits += 1
+            if "[TM L1" in raw or "injected by a PreInvocation hook" in raw:
+                l1_hits += 1
+    except Exception as exc:
+        logger.debug("collect_hook_delivery_probe failed: %s", exc)
+
+    result["sessions_24h"] = sessions
+    result["l0_sessions"] = l0_hits
+    result["l1_sessions"] = l1_hits
+    if sessions > 0:
+        result["l0_rate"] = round(l0_hits / sessions, 4)
+        result["l1_rate"] = round(l1_hits / sessions, 4)
+    return result
 
 
 async def _collect_quality_probes(session: Any, seven_days_ago: datetime) -> dict[str, Any]:
@@ -1230,6 +1327,7 @@ async def get_observability_overview(
 
             # 7. Data quality invariant probes
             quality_probes = await _collect_quality_probes(session, seven_days_ago)
+            quality_probes["hook_delivery_24h"] = collect_hook_delivery_probe(hours=24)
 
     except Exception as exc:
         logger.warning("Observability DB query failed: %s", exc)
